@@ -1,13 +1,15 @@
 """Servidor local de VolleyTrack (solo escucha en tu propio ordenador)."""
 from __future__ import annotations
 
+import secrets
 import shutil
+import socket
 import time
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -55,7 +57,8 @@ class MatchPatch(BaseModel):
 
 
 class EventIn(BaseModel):
-    t: float = Field(ge=0)
+    t: float = Field(0, ge=0)
+    live: bool = False  # modo En directo: el servidor pone el tiempo
     team: Team = "A"
     player_id: Optional[int] = None
     skill: Literal["S", "R", "E", "A", "B", "D", "F"]
@@ -145,10 +148,36 @@ class ExportIn(BaseModel):
     publish: bool = False
 
 
+class LivePointIn(BaseModel):
+    winner: Team
+
+
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+ACCESS_COOKIE = "vt_acceso"
+
+
+def lan_ip() -> str:
+    """IP de este ordenador en la red local (no envía nada por la red)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+LOCKED_PAGE = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>VolleyTrack</title>
+<style>body{font-family:system-ui,sans-serif;background:#f5f8fd;color:#0d2344;display:grid;place-items:center;min-height:100vh;margin:0}
+div{background:#fff;border:1px solid #d7e1f0;border-radius:16px;padding:28px;max-width:360px;text-align:center}
+b{color:#1f6fd1}</style></head><body><div><h2>VolleyTrack</h2>
+<p>Para entrar desde el móvil, abre <b>Ajustes → Conectar el móvil</b> en el ordenador y escanea el código QR.</p></div></body></html>"""
+
+
 # ---- Aplicación -------------------------------------------------------------
 
 
-def create_app(data: Path | None = None) -> FastAPI:
+def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765) -> FastAPI:
     base = Path(data) if data else data_dir()
     base.mkdir(parents=True, exist_ok=True)
     for sub in ("videos", "clips", "informes"):
@@ -160,6 +189,34 @@ def create_app(data: Path | None = None) -> FastAPI:
     app.state.db = db
     app.state.jobs = jobs
     app.state.data = base
+    app.state.lan = lan
+    app.state.port = port
+
+    def access_token() -> str:
+        row = db.one("SELECT value FROM settings WHERE key = 'lan_token'")
+        if row:
+            return row["value"]
+        token = secrets.token_urlsafe(16)
+        db.run("INSERT INTO settings (key, value) VALUES ('lan_token', ?)", (token,))
+        return token
+
+    @app.middleware("http")
+    async def lan_guard(request: Request, call_next):
+        """Desde otros dispositivos de la red solo se entra con el código del QR."""
+        host = request.client.host if request.client else ""
+        if host in LOCAL_HOSTS:
+            return await call_next(request)
+        token = access_token()
+        given = request.query_params.get("acceso")
+        if given and secrets.compare_digest(given, token):
+            resp = RedirectResponse(request.url.path or "/", status_code=303)
+            resp.set_cookie(ACCESS_COOKIE, token, max_age=3600 * 24 * 365, httponly=True, samesite="lax")
+            return resp
+        if secrets.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), token):
+            return await call_next(request)
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": "Acceso no autorizado"}, status_code=401)
+        return HTMLResponse(LOCKED_PAGE, status_code=401)
 
     # -- utilidades --
     def match_or_404(match_id: int) -> dict[str, Any]:
@@ -223,6 +280,31 @@ def create_app(data: Path | None = None) -> FastAPI:
             "yolo": yolo_available(),
             "ffmpeg": ffmpeg_exe() is not None,
         }
+
+    @app.get("/api/network")
+    def network() -> dict[str, Any]:
+        url = f"http://{lan_ip()}:{app.state.port}/?acceso={access_token()}"
+        qr = None
+        if app.state.lan:
+            try:
+                import io
+
+                import qrcode
+                import qrcode.image.svg
+
+                buf = io.BytesIO()
+                qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, box_size=12, border=2).save(buf)
+                qr = buf.getvalue().decode()
+            except Exception:
+                qr = None
+        return {"lan": app.state.lan, "url": url if app.state.lan else None, "qr_svg": qr}
+
+    @app.post("/api/network/regenerate")
+    def regenerate_token(request: Request) -> dict[str, Any]:
+        if (request.client.host if request.client else "") not in LOCAL_HOSTS:
+            raise HTTPException(403, "Solo desde el ordenador")
+        db.run("DELETE FROM settings WHERE key = 'lan_token'")
+        return network()
 
     @app.post("/api/demo")
     def demo() -> dict[str, Any]:
@@ -419,9 +501,11 @@ def create_app(data: Path | None = None) -> FastAPI:
     @app.post("/api/matches/{match_id}/events")
     def create_event(match_id: int, body: EventIn) -> dict[str, Any]:
         m = match_or_404(match_id)
-        values = body.model_dump()
+        values = body.model_dump(exclude={"live"})
+        if body.live:
+            values["t"] = live_now(m)
         if values["set_number"] is None:
-            values["set_number"] = set_for(m, body.t)
+            values["set_number"] = set_for(m, values["t"])
         if values["team"] == "B":
             values["player_id"] = None
         eid = db.insert("events", {"match_id": match_id, **values, "source": "manual", "status": "confirmed"})
@@ -461,6 +545,58 @@ def create_app(data: Path | None = None) -> FastAPI:
             else:
                 cur = c.execute(f"DELETE FROM events WHERE {where}", params)
             return {"changed": cur.rowcount}
+
+    # -- modo En directo (sin vídeo, desde el móvil) --
+    def live_now(m: dict[str, Any]) -> float:
+        if not m.get("live_start"):
+            raise HTTPException(400, "Pulsa «Empezar» en el modo En directo")
+        return round(max(0.0, time.time() - m["live_start"]), 2)
+
+    @app.post("/api/matches/{match_id}/live/start")
+    def live_start(match_id: int) -> dict[str, Any]:
+        m = match_or_404(match_id)
+        if not m.get("live_start"):
+            # si ya hay datos, se continúa a partir del último segundo registrado
+            last = db.one(
+                "SELECT MAX(x) AS t FROM (SELECT MAX(t) AS x FROM events WHERE match_id = ?"
+                " UNION ALL SELECT MAX(end_t) FROM rallies WHERE match_id = ?)",
+                (match_id, match_id),
+            )
+            offset = (last["t"] or 0) + 1 if last else 0
+            db.update("matches", match_id, {"live_start": time.time() - offset})
+        return {**get_match(match_id), "server_now": time.time()}
+
+    @app.post("/api/matches/{match_id}/live/point")
+    def live_point(match_id: int, body: LivePointIn) -> dict[str, Any]:
+        m = match_or_404(match_id)
+        now = live_now(m)
+        prev = db.one("SELECT MAX(end_t) AS t FROM rallies WHERE match_id = ?", (match_id,))
+        start = (prev["t"] + 0.01) if prev and prev["t"] is not None else 0.0
+        end = round(max(now, start + 0.01), 2)  # los puntos nunca se solapan
+        rid = db.insert(
+            "rallies",
+            {"match_id": match_id, "set_number": set_for(m, now), "start_t": start, "end_t": end, "winner": body.winner},
+        )
+        return db.one("SELECT * FROM rallies WHERE id = ?", (rid,))
+
+    @app.post("/api/matches/{match_id}/live/undo")
+    def live_undo(match_id: int) -> dict[str, Any]:
+        match_or_404(match_id)
+        ev = db.one("SELECT id, t FROM events WHERE match_id = ? AND status = 'confirmed' ORDER BY t DESC, id DESC LIMIT 1", (match_id,))
+        ra = db.one("SELECT id, end_t FROM rallies WHERE match_id = ? AND status = 'confirmed' ORDER BY end_t DESC, id DESC LIMIT 1", (match_id,))
+        if ra and (not ev or ra["end_t"] >= ev["t"]):
+            db.run("DELETE FROM rallies WHERE id = ?", (ra["id"],))
+            return {"undone": "point"}
+        if ev:
+            db.run("DELETE FROM events WHERE id = ?", (ev["id"],))
+            return {"undone": "event"}
+        return {"undone": None}
+
+    @app.post("/api/matches/{match_id}/live/next-set")
+    def live_next_set(match_id: int) -> dict[str, Any]:
+        m = match_or_404(match_id)
+        now = live_now(m)
+        return set_starts(match_id, SetStartsIn(starts=[*loads(m.get("set_starts"), []), now]))
 
     # -- rallies --
     @app.get("/api/matches/{match_id}/rallies")

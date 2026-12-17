@@ -4,6 +4,9 @@ import { api, esc, toast, fmtTime, parseCode, playerName, pollJob, SKILLS, GRADE
 import { courtSVG, courtPointFromEvent, homography, applyH, COURT_CORNERS, COURT_LINES, NET_LINE } from "./court.js";
 import { exportButtons, wireExport } from "./views.js";
 
+// En móvil no se enfoca el cuadro de código para que no salga el teclado.
+const FINE = matchMedia("(pointer: fine)").matches;
+
 const TABS = [
   ["etiquetar", "Etiquetar"],
   ["sugerencias", "Sugerencias IA"],
@@ -47,12 +50,13 @@ export async function matchView(root, id, initialTab) {
   root.innerHTML = `
   <div class="match-page">
     <div class="match-head">
-      <a href="#/">← Inicio</a>
-      <h1>${esc(S.match.team.name)} <span class="muted">vs</span> ${esc(S.match.opponent)}</h1>
-      <span class="muted">${esc(S.match.date)}</span>
+      <a href="#/" class="back">← Panel</a>
+      <h1>${esc(S.match.team.name)} <span class="vs">vs</span> ${esc(S.match.opponent)}</h1>
+      <span class="pill date-label">${esc(S.match.date)}</span>
       <span class="grow"></span>
       <nav class="tabs" role="tablist">
         ${TABS.map(([k, label]) => `<button role="tab" data-tab="${k}">${label}<span class="badge" data-badge="${k}"></span></button>`).join("")}
+        <a class="live" href="#/directo/${S.id}" title="Apuntar el partido en directo, sin vídeo">● En directo</a>
       </nav>
     </div>
     <div class="match-body">
@@ -289,7 +293,7 @@ export async function matchView(root, id, initialTab) {
     ctx.fillStyle = css.getPropertyValue("--mid");
     ctx.fillRect(0, 14, w, 18);
     for (const r of S.rallies) {
-      ctx.fillStyle = r.status === "suggested" ? "rgba(242,166,0,.45)" : "rgba(102,102,102,.35)";
+      ctx.fillStyle = r.status === "suggested" ? "rgba(255,226,122,.85)" : "rgba(31,111,209,.18)";
       ctx.fillRect(X(r.start_t), 14, Math.max(1, X(r.end_t) - X(r.start_t)), 18);
     }
     for (const e of S.events) {
@@ -365,7 +369,7 @@ export async function matchView(root, id, initialTab) {
         <input id="code" class="code-input" autocomplete="off" spellcheck="false" placeholder="7A#   4R+   S=   a10A#">
         <div id="code-preview" class="code-preview muted small">Escribe y pulsa Intro. Espacio = play/pausa.</div>
         <div class="chips" aria-label="Dorsales">
-          ${players().map((p) => `<button class="chip" data-num="${p.number}" title="${esc(p.name)}">${p.number}</button>`).join("") || `<a href="#/equipo/${S.match.team_id}" class="small">Añade la plantilla</a>`}
+          ${players().map((p) => `<button class="chip num" data-num="${p.number}" title="${esc(p.name)}">${p.number}</button>`).join("") || `<a href="#/equipo/${S.match.team_id}" class="small">Añade la plantilla</a>`}
           <button class="chip rival" data-rival title="Acción del rival">Rival</button>
         </div>
         <div class="chips">${Object.entries(SKILLS).map(([k, v]) => `<button class="chip" data-skill="${k}" title="${v}"><b>${k}</b> ${v}</button>`).join("")}</div>
@@ -415,7 +419,7 @@ export async function matchView(root, id, initialTab) {
     side.querySelector("[data-rival]").addEventListener("click", () => {
       code.value = code.value.startsWith("a") ? code.value.slice(1) : "a" + code.value;
       code.dispatchEvent(new Event("input"));
-      code.focus();
+      if (FINE) code.focus();
     });
     side.querySelectorAll("[data-skill]").forEach((b) => b.addEventListener("click", () => insertCode(b.dataset.skill)));
     side.querySelectorAll("[data-grade]").forEach((b) => b.addEventListener("click", async () => {
@@ -450,12 +454,12 @@ export async function matchView(root, id, initialTab) {
       else parts.grade = piece;
       code.value = parts.prefix + parts.num + parts.skill + parts.grade;
       code.dispatchEvent(new Event("input"));
-      code.focus();
+      if (FINE) code.focus();
     }
 
     renderEventList();
     updateScoreLine();
-    code.focus();
+    if (FINE) code.focus();
   }
 
   async function commitCode(raw) {

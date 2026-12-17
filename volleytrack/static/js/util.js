@@ -92,3 +92,29 @@ export async function pollJob(jobId, onUpdate) {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
+
+// ---- Instalar como app (PC y móvil) -------------------------------------------
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  document.querySelectorAll("[data-install]").forEach((b) => (b.hidden = false));
+});
+export function canInstall() { return !!installPrompt; }
+export async function install() {
+  if (!installPrompt) return false;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  document.querySelectorAll("[data-install]").forEach((b) => (b.hidden = true));
+  return true;
+}
+
+export function initials(name) {
+  return String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+}
+
+export const ICONS = {
+  ball: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12c0-4 2-7 5.5-8M12 12c-3.5 2-7 2-9.3.6M12 12c3.5 2 5.5 5 5.6 8.2"/></svg>',
+  video: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
+};

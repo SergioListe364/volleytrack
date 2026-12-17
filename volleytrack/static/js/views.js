@@ -1,77 +1,112 @@
 // Pantallas de inicio, equipo, temporada, ajustes y ayuda.
-import { api, esc, toast, modal, playerName } from "./util.js";
+import { api, esc, toast, modal, playerName, install, canInstall, initials, ICONS } from "./util.js";
 
 const POSITIONS = ["", "Colocador/a", "Opuesto/a", "Receptor/a", "Central", "Líbero", "Universal"];
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function matchRow(m) {
+  const [y, mo, d] = (m.date || "").split("-");
+  return `
+    <div class="match-row">
+      <div class="date"><b>${esc(d || "–")}</b>${esc(MONTHS[Number(mo) - 1] || "")} ${esc((y || "").slice(2))}</div>
+      <div style="min-width:0">
+        <div class="teams"><span class="swatch" style="background:${esc(m.team_color)}"></span> ${esc(m.team_name)} <span class="muted">vs</span> ${esc(m.opponent)}</div>
+        <div class="meta">
+          ${m.title ? `<span class="pill">${esc(m.title)}</span>` : ""}
+          <span class="pill ${m.has_video ? "blue" : ""}">${m.has_video ? "Vídeo" : "Sin vídeo"}</span>
+          <span class="pill">${m.n_events} acciones</span>
+          ${m.n_suggested ? `<span class="pill warn">${m.n_suggested} por revisar</span>` : ""}
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn small" href="#/partido/${m.id}">Analizar</a>
+        <a class="btn small ghost" href="#/partido/${m.id}/stats">Estadísticas</a>
+        <a class="btn small yellow" href="#/directo/${m.id}" title="Apuntar en directo desde el móvil">En directo</a>
+      </div>
+    </div>`;
+}
 
 export async function homeView(root) {
   const [teams, matches] = await Promise.all([api("/api/teams"), api("/api/matches")]);
   const today = new Date().toISOString().slice(0, 10);
+  const totalEvents = matches.reduce((a, m) => a + m.n_events, 0);
+  const pending = matches.reduce((a, m) => a + m.n_suggested, 0);
   root.innerHTML = `
   <div class="page">
+    <div class="page-head">
+      <div><span class="eyebrow">Panel</span><h1>Hola, entrenador</h1><p>Tus equipos, partidos y lo que queda por revisar.</p></div>
+      <div class="row wrap">
+        <button class="btn ghost" data-install hidden>Instalar como app</button>
+        ${teams.length ? `<a class="btn" href="#nuevo" id="go-new">+ Nuevo partido</a>` : ""}
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Equipos</div><div class="value">${teams.length}</div></div>
+      <div class="kpi"><div class="label">Partidos</div><div class="value">${matches.length}</div></div>
+      <div class="kpi"><div class="label">Acciones etiquetadas</div><div class="value">${totalEvents.toLocaleString("es-ES")}</div></div>
+      <div class="kpi ${pending ? "warn" : ""}"><div class="label">Sugerencias IA por revisar</div><div class="value">${pending}</div></div>
+    </div>
     ${teams.length ? "" : `
-    <section class="card hero">
-      <h1>Bienvenido a VolleyTrack</h1>
-      <p>Analiza los partidos de tu equipo a partir del vídeo: etiqueta las jugadas con el teclado, deja que la IA te proponga las acciones
-      y obtén estadísticas por jugador, rotación y zona que puedes compartir.</p>
+    <section class="card accent">
+      <span class="eyebrow">Primeros pasos</span>
+      <h2 style="margin-top:6px">Empieza en tres pasos</h2>
       <ol>
-        <li>Crea tu equipo y añade la plantilla.</li>
-        <li>Crea un partido y carga el vídeo (grabado desde la grada o detrás del campo).</li>
-        <li>Etiqueta o analiza con IA, revisa y mira las estadísticas.</li>
+        <li>Crea tu equipo y añade la plantilla con los dorsales.</li>
+        <li>Crea un partido y carga el vídeo, o apúntalo en directo desde el móvil.</li>
+        <li>Etiqueta o deja que la IA proponga las acciones, revisa y mira las estadísticas.</li>
       </ol>
-      <p><button class="btn ghost" id="demo">Ver un partido de ejemplo</button></p>
+      <button class="btn yellow" id="demo">Ver un partido de ejemplo</button>
     </section>`}
     <div class="grid2">
-      <section class="card">
-        <div class="row between"><h2>Equipos</h2></div>
-        <ul class="list">
+      <div>
+        <section class="card">
+          <div class="card-head"><span class="eyebrow">Partidos</span><span class="muted small">${matches.length} en total</span></div>
+          <div class="matches">
+            ${matches.map(matchRow).join("") || `<div class="empty">${ICONS.ball}<div>Todavía no hay partidos.</div></div>`}
+          </div>
+        </section>
+      </div>
+      <div>
+        <section class="card" id="nuevo">
+          <div class="card-head"><span class="eyebrow">Nuevo partido</span></div>
+          ${teams.length ? `
+          <form id="new-match" class="form">
+            <label>Equipo <select name="team_id">${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label>
+            <label>Rival <input name="opponent" required placeholder="Nombre del rival"></label>
+            <div class="row"><label class="grow">Fecha <input name="date" type="date" value="${today}"></label></div>
+            <label>Competición / nota <input name="title" placeholder="Liga, jornada 5…"></label>
+            <div class="row wrap">
+              <button class="btn grow" name="go" value="video">Con vídeo</button>
+              <button class="btn yellow grow" name="go" value="live">En directo</button>
+            </div>
+          </form>` : `<p class="muted">Crea primero un equipo.</p>`}
+        </section>
+        <section class="card">
+          <div class="card-head"><span class="eyebrow">Equipos</span><a href="#/equipos" class="small">Gestionar</a></div>
           ${teams.map((t) => `
-            <li>
-              <span class="swatch" style="background:${esc(t.color)}"></span>
-              <a href="#/equipo/${t.id}"><strong>${esc(t.name)}</strong></a>
-              <span class="muted">${t.n_players} jugadores · ${t.n_matches} partidos</span>
-              <span class="grow"></span>
+            <div class="team-card">
+              <span class="team-badge" style="background:${esc(t.color)}">${esc(initials(t.name))}</span>
+              <div class="grow" style="min-width:0"><a href="#/equipo/${t.id}"><strong>${esc(t.name)}</strong></a>
+                <div class="muted small">${t.n_players} jugadores · ${t.n_matches} partidos</div></div>
               <a class="btn small ghost" href="#/temporada/${t.id}">Temporada</a>
-            </li>`).join("") || `<li class="muted">Aún no hay equipos.</li>`}
-        </ul>
-        <form id="new-team" class="row wrap">
-          <input name="name" placeholder="Nombre del equipo" required maxlength="80">
-          <input name="color" type="color" value="#257de0" title="Color del equipo">
-          <button class="btn">Crear equipo</button>
-        </form>
-      </section>
-      <section class="card">
-        <h2>Nuevo partido</h2>
-        ${teams.length ? `
-        <form id="new-match" class="form">
-          <label>Equipo <select name="team_id">${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></label>
-          <label>Rival <input name="opponent" required placeholder="Nombre del rival"></label>
-          <label>Fecha <input name="date" type="date" value="${today}"></label>
-          <label>Competición / nota <input name="title" placeholder="Liga, jornada 5…"></label>
-          <button class="btn">Crear partido</button>
-        </form>` : `<p class="muted">Crea primero un equipo.</p>`}
-      </section>
+            </div>`).join("") || `<p class="muted small">Aún no hay equipos.</p>`}
+          <form id="new-team" class="row" style="margin-top:12px">
+            <input name="name" placeholder="Nuevo equipo" required maxlength="80" class="grow">
+            <input name="color" type="color" value="#1f6fd1" title="Color del equipo">
+            <button class="btn">Crear</button>
+          </form>
+        </section>
+      </div>
     </div>
-    <section class="card">
-      <h2>Partidos</h2>
-      <table class="table">
-        <thead><tr><th>Fecha</th><th>Partido</th><th>Vídeo</th><th>Acciones</th><th>Sugerencias IA</th><th></th></tr></thead>
-        <tbody>
-        ${matches.map((m) => `
-          <tr>
-            <td>${esc(m.date)}</td>
-            <td><span class="swatch" style="background:${esc(m.team_color)}"></span> ${esc(m.team_name)} <span class="muted">vs</span> ${esc(m.opponent)}
-              ${m.title ? `<div class="muted small">${esc(m.title)}</div>` : ""}</td>
-            <td>${m.has_video ? "Sí" : `<span class="muted">No</span>`}</td>
-            <td>${m.n_events}</td>
-            <td>${m.n_suggested ? `<span class="pill warn">${m.n_suggested} por revisar</span>` : "–"}</td>
-            <td class="right"><a class="btn small" href="#/partido/${m.id}">Abrir</a>
-              <a class="btn small ghost" href="#/partido/${m.id}/stats">Estadísticas</a></td>
-          </tr>`).join("") || `<tr><td colspan="6" class="muted">Todavía no hay partidos.</td></tr>`}
-        </tbody>
-      </table>
-    </section>
   </div>`;
 
+  wireInstall(root);
+  root.querySelector("#go-new")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    root.querySelector("#nuevo").scrollIntoView({ behavior: "smooth" });
+    root.querySelector("#new-match [name=opponent]")?.focus();
+  });
   root.querySelector("#demo")?.addEventListener("click", async () => {
     const { match_id } = await api("/api/demo", { method: "POST" });
     toast("Partido de ejemplo creado (datos simulados)");
@@ -86,9 +121,46 @@ export async function homeView(root) {
   root.querySelector("#new-match")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    const live = e.submitter?.value === "live";
     f.team_id = parseInt(f.team_id, 10);
     const m = await api("/api/matches", { method: "POST", body: f });
-    location.hash = `#/partido/${m.id}/ajustes`;
+    location.hash = live ? `#/directo/${m.id}` : `#/partido/${m.id}/ajustes`;
+  });
+}
+
+function wireInstall(root) {
+  root.querySelectorAll("[data-install]").forEach((b) => {
+    b.hidden = !canInstall();
+    b.addEventListener("click", async () => { if (await install()) toast("VolleyTrack instalada"); });
+  });
+}
+
+export async function teamsView(root) {
+  const teams = await api("/api/teams");
+  root.innerHTML = `
+  <div class="page narrow">
+    <div class="page-head"><div><span class="eyebrow">Equipos</span><h1>Tus equipos</h1></div></div>
+    <section class="card">
+      ${teams.map((t) => `
+        <div class="team-card">
+          <span class="team-badge" style="background:${esc(t.color)}">${esc(initials(t.name))}</span>
+          <div class="grow" style="min-width:0"><a href="#/equipo/${t.id}"><strong>${esc(t.name)}</strong></a>
+            <div class="muted small">${t.n_players} jugadores · ${t.n_matches} partidos</div></div>
+          <a class="btn small ghost" href="#/equipo/${t.id}">Plantilla</a>
+          <a class="btn small" href="#/temporada/${t.id}">Temporada</a>
+        </div>`).join("") || `<div class="empty">${ICONS.ball}<div>Aún no hay equipos.</div></div>`}
+      <form id="new-team" class="row" style="margin-top:14px">
+        <input name="name" placeholder="Nombre del equipo" required maxlength="80" class="grow">
+        <input name="color" type="color" value="#1f6fd1" title="Color del equipo">
+        <button class="btn">Crear equipo</button>
+      </form>
+    </section>
+  </div>`;
+  root.querySelector("#new-team").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const t = await api("/api/teams", { method: "POST", body: { name: f.get("name"), color: f.get("color") } });
+    location.hash = `#/equipo/${t.id}`;
   });
 }
 
@@ -100,41 +172,36 @@ export async function teamView(root, id) {
   async function draw() {
     const players = await api(`/api/teams/${id}/players`);
     root.innerHTML = `
-    <div class="page">
-      <p><a href="#/">← Inicio</a></p>
+    <div class="page narrow">
+      <div class="page-head"><div><a href="#/equipos" class="small">← Equipos</a><h1>${esc(team.name)}</h1><p>${players.length} jugadores en la plantilla</p></div>
+        <a class="btn" href="#/temporada/${id}">Estadísticas de temporada</a></div>
       <section class="card">
+        <div class="card-head"><span class="eyebrow">Datos del equipo</span></div>
         <form id="team-form" class="row wrap">
           <input name="name" value="${esc(team.name)}" required maxlength="80" class="title-input">
           <input name="color" type="color" value="${esc(team.color)}">
           <button class="btn ghost">Guardar</button>
-          <span class="grow"></span>
-          <a class="btn" href="#/temporada/${id}">Estadísticas de temporada</a>
           <button type="button" class="btn danger ghost" id="del-team">Borrar equipo</button>
         </form>
       </section>
       <section class="card">
-        <h2>Plantilla</h2>
-        <p class="muted">El dorsal es lo que escribirás al etiquetar (por ejemplo <kbd>7A#</kbd> = ataque punto de la número 7).</p>
-        <table class="table">
-          <thead><tr><th>Dorsal</th><th>Nombre</th><th>Posición</th><th></th></tr></thead>
-          <tbody>
+        <div class="card-head"><span class="eyebrow">Plantilla</span></div>
+        <p class="muted small">El dorsal es lo que escribirás al etiquetar (por ejemplo <kbd>7A#</kbd> = ataque punto de la número 7).</p>
+        <div class="roster">
           ${players.map((p) => `
-            <tr data-id="${p.id}">
-              <td><input type="number" min="0" max="99" name="number" value="${p.number}" class="num"></td>
-              <td><input name="name" value="${esc(p.name)}"></td>
-              <td><select name="position">${POSITIONS.map((x) => `<option ${x === p.position ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></td>
-              <td class="right"><button class="btn small ghost save">Guardar</button> <button class="btn small danger ghost del">Quitar</button></td>
-            </tr>`).join("")}
-          </tbody>
-          <tfoot>
-            <tr id="new-player">
-              <td><input type="number" min="0" max="99" name="number" placeholder="Nº" class="num" required></td>
-              <td><input name="name" placeholder="Nombre"></td>
-              <td><select name="position">${POSITIONS.map((x) => `<option>${esc(x)}</option>`).join("")}</select></td>
-              <td class="right"><button class="btn small" id="add-player">Añadir</button></td>
-            </tr>
-          </tfoot>
-        </table>
+            <div class="player-row" data-id="${p.id}">
+              <input type="number" min="0" max="99" name="number" value="${p.number}" class="num" aria-label="Dorsal">
+              <input name="name" value="${esc(p.name)}" aria-label="Nombre">
+              <select name="position" aria-label="Posición">${POSITIONS.map((x) => `<option ${x === p.position ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+              <div class="row"><button class="btn small ghost save">Guardar</button><button class="btn small danger ghost del">Quitar</button></div>
+            </div>`).join("")}
+          <div class="player-row new" id="new-player">
+            <input type="number" min="0" max="99" name="number" placeholder="Nº" class="num" aria-label="Dorsal">
+            <input name="name" placeholder="Nombre" aria-label="Nombre">
+            <select name="position" aria-label="Posición">${POSITIONS.map((x) => `<option>${esc(x)}</option>`).join("")}</select>
+            <div class="row"><button class="btn small" id="add-player">+ Añadir</button></div>
+          </div>
+        </div>
       </section>
     </div>`;
 
@@ -166,7 +233,7 @@ export async function teamView(root, id) {
     };
     root.querySelector("#add-player").addEventListener("click", addPlayer);
     root.querySelector("#new-player").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addPlayer(); } });
-    root.querySelectorAll("tbody tr[data-id]").forEach((tr) => {
+    root.querySelectorAll(".player-row[data-id]").forEach((tr) => {
       tr.querySelector(".save").addEventListener("click", async () => {
         try { await api(`/api/players/${tr.dataset.id}`, { method: "PUT", body: rowData(tr) }); toast("Guardado"); } catch (err) { toast(err.message, "error"); }
       });
@@ -184,9 +251,9 @@ export async function seasonView(root, id) {
   const data = await api(`/api/teams/${id}/season`);
   root.innerHTML = `
   <div class="page">
-    <div class="row between wrap">
-      <a href="#/equipo/${id}">← ${esc(data.team.name)}</a>
-      <div class="row">${exportButtons()}</div>
+    <div class="page-head">
+      <div><a href="#/equipo/${id}" class="small">← ${esc(data.team.name)}</a><h1>Temporada</h1></div>
+      <div class="row wrap">${exportButtons()}</div>
     </div>
     <div id="report"></div>
   </div>`;
@@ -238,12 +305,41 @@ export function wireExport(root, url) {
 }
 
 export async function settingsView(root) {
-  const [info, settings] = await Promise.all([api("/api/info"), api("/api/settings")]);
+  const [info, settings, net] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/network")]);
   const ok = (v) => (v ? `<span class="pill ok">✓ Disponible</span>` : `<span class="pill warn">No instalado</span>`);
+  const local = ["127.0.0.1", "localhost"].includes(location.hostname);
   root.innerHTML = `
   <div class="page narrow">
+    <div class="page-head"><div><span class="eyebrow">Ajustes</span><h1>Ajustes y dispositivos</h1></div></div>
+    <section class="card" id="movil">
+      <div class="card-head"><span class="eyebrow">Conectar el móvil</span>${net.lan ? `<span class="pill ok">Wifi activada</span>` : `<span class="pill">Solo este ordenador</span>`}</div>
+      ${!local ? `<p>Ya estás conectado desde otro dispositivo. Para tenerla como app: en Android, menú ⋮ → <em>Añadir a pantalla de inicio</em>;
+        en iPhone, botón Compartir → <em>Añadir a pantalla de inicio</em>.</p>`
+      : net.lan ? `
+        <div class="row wrap" style="align-items:flex-start;gap:20px">
+          <div class="qr">${net.qr_svg || ""}</div>
+          <div class="grow" style="min-width:220px">
+            <ol style="margin-top:0;padding-left:18px">
+              <li>Conecta el móvil a la <strong>misma wifi</strong> que este ordenador.</li>
+              <li>Escanea el código con la cámara del móvil.</li>
+              <li>Para tenerla como app: <em>Añadir a pantalla de inicio</em> (Android: menú ⋮ · iPhone: botón Compartir).</li>
+            </ol>
+            <p class="muted small">El código lleva una clave: sin ella nadie más de la red puede entrar.</p>
+            <button class="btn small ghost" id="regen">Cambiar la clave (desconecta los móviles)</button>
+          </div>
+        </div>` : `
+        <p>Para usar VolleyTrack en el móvil (por ejemplo, el modo <strong>En directo</strong> desde la banda), abre la app con
+        <code>iniciar-con-movil.bat</code> en vez de <code>iniciar.bat</code>. Aparecerá aquí un código QR para escanear.</p>
+        <p class="muted small">Si Windows pregunta por el firewall, permite el acceso en redes privadas.</p>`}
+    </section>
+    ${local ? `<section class="card">
+      <div class="card-head"><span class="eyebrow">Instalar en este ordenador</span></div>
+      <p>VolleyTrack se puede instalar como un programa más, con su icono en el escritorio y en el menú Inicio.</p>
+      <button class="btn" data-install hidden>Instalar VolleyTrack</button>
+      <p class="muted small">Si no ves el botón: en Edge o Chrome, menú ⋯ → <em>Aplicaciones → Instalar este sitio como aplicación</em>.</p>
+    </section>` : ""}
     <section class="card">
-      <h2>Estado de la app</h2>
+      <div class="card-head"><span class="eyebrow">Estado de la app</span></div>
       <table class="table">
         <tr><td>Versión</td><td>${esc(info.version)}</td></tr>
         <tr><td>Carpeta de datos</td><td><code>${esc(info.data_dir)}</code></td></tr>
@@ -255,7 +351,7 @@ export async function settingsView(root) {
       <p class="muted small">Para hacer copia de seguridad, copia la carpeta de datos entera.</p>
     </section>
     <section class="card">
-      <h2>Compartir con un enlace (GitHub Pages, gratis)</h2>
+      <div class="card-head"><span class="eyebrow">Compartir con un enlace · GitHub Pages (gratis)</span></div>
       <p>Los informes ya se pueden compartir como archivo. Si además quieres un enlace web:</p>
       <ol>
         <li>Crea en GitHub un repositorio <strong>público</strong> vacío, por ejemplo <code>volleytrack-informes</code>.</li>
@@ -271,6 +367,12 @@ export async function settingsView(root) {
       <p class="muted small">Ojo: lo que publiques en GitHub Pages lo puede ver cualquiera que tenga el enlace.</p>
     </section>
   </div>`;
+  wireInstall(root);
+  root.querySelector("#regen")?.addEventListener("click", async () => {
+    if (!confirm("Los móviles conectados tendrán que volver a escanear el código. ¿Seguir?")) return;
+    await api("/api/network/regenerate", { method: "POST" });
+    settingsView(root);
+  });
   root.querySelector("#pages").addEventListener("submit", async (e) => {
     e.preventDefault();
     await api("/api/settings", { method: "PUT", body: Object.fromEntries(new FormData(e.target)) });
@@ -282,6 +384,7 @@ export async function settingsView(root) {
 export async function helpView(root) {
   root.innerHTML = `
   <div class="page narrow">
+    <div class="page-head"><div><span class="eyebrow">Ayuda</span><h1>Guía rápida</h1></div></div>
     <section class="card">
       <h2>Cómo etiquetar rápido</h2>
       <p>Escribe un código y pulsa <kbd>Intro</kbd>. El momento del vídeo se guarda al empezar a escribir, así que no hace falta pausar.</p>
@@ -300,6 +403,12 @@ export async function helpView(root) {
       <p><kbd>Espacio</kbd> reproducir/pausar · <kbd>←</kbd>/<kbd>→</kbd> 2 s (con <kbd>Mayús</kbd> 10 s) · <kbd>↑</kbd>/<kbd>↓</kbd> velocidad ·
       <kbd>Ctrl</kbd>+<kbd>Z</kbd> borrar la última acción · <kbd>P</kbd>/<kbd>O</kbd> (con el cuadro vacío) punto para nosotros/rival cuando el rally acaba sin acción etiquetada.</p>
       <p>Tras guardar una acción, haz clic en el campo pequeño para marcar dónde cayó el balón (con <kbd>Mayús</kbd>: desde dónde salió). Así se crean los mapas de calor.</p>
+    </section>
+    <section class="card">
+      <h2>En directo desde el móvil</h2>
+      <p>Sin vídeo: abre el partido en el móvil y pulsa <strong>En directo</strong>. Toca dorsal → fundamento → valoración para
+      cada acción y <strong>Punto nosotros / Punto rival</strong> al acabar cada rally. El marcador, las rotaciones y todas las
+      estadísticas se calculan igual que con vídeo. Para conectar el móvil, mira <a href="#/ajustes">Ajustes</a>.</p>
     </section>
     <section class="card">
       <h2>Cómo funciona la IA</h2>

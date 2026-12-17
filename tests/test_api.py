@@ -114,3 +114,37 @@ def test_ai_pipeline_on_synthetic_video(client, tmp_path):
     job = client.app_state.jobs.wait(job_id, timeout=120)
     assert job["status"] == "done", job["message"]
     assert client.get(job["message"]).status_code == 200
+
+
+def test_lan_guard_requires_token(tmp_path):
+    app = create_app(tmp_path / "d", lan=True)
+    with TestClient(app, client=("192.168.1.50", 5000)) as phone:
+        assert phone.get("/").status_code == 401
+        assert phone.get("/api/teams").status_code == 401
+    with TestClient(app) as pc:
+        url = pc.get("/api/network").json()["url"]
+        token = url.split("acceso=")[1]
+    with TestClient(app, client=("192.168.1.50", 5000)) as phone:
+        r = phone.get(f"/?acceso={token}", follow_redirects=False)
+        assert r.status_code == 303 and "vt_acceso" in r.headers["set-cookie"]
+        phone.cookies.set("vt_acceso", token)
+        assert phone.get("/api/teams").status_code == 200
+        assert phone.post("/api/network/regenerate").status_code == 403
+
+
+def test_live_mode(client):
+    team, ids, match = setup_match(client)
+    mid = match["id"]
+    assert client.post(f"/api/matches/{mid}/events", json={"live": True, "team": "A", "skill": "S", "grade": "!"}).status_code == 400
+    client.post(f"/api/matches/{mid}/live/start")
+    client.post(f"/api/matches/{mid}/events", json={"live": True, "team": "A", "player_id": ids[9], "skill": "A", "grade": "#"})
+    client.post(f"/api/matches/{mid}/live/point", json={"winner": "A"})
+    client.post(f"/api/matches/{mid}/live/point", json={"winner": "B"})
+    st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
+    assert (st["sets"][0]["score_a"], st["sets"][0]["score_b"]) == (1, 1)
+    assert st["players"][0]["attack"]["kills"] == 1
+    assert client.post(f"/api/matches/{mid}/live/undo").json()["undone"] == "point"
+    client.post(f"/api/matches/{mid}/live/next-set")
+    client.post(f"/api/matches/{mid}/live/point", json={"winner": "B"})
+    st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
+    assert [(s["set"], s["score_a"], s["score_b"]) for s in st["sets"]] == [(1, 1, 0), (2, 0, 1)]

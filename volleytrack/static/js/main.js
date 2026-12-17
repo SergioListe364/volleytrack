@@ -1,17 +1,22 @@
-import { homeView, teamView, seasonView, settingsView, helpView } from "./views.js";
+import { homeView, teamsView, teamView, seasonView, settingsView, helpView } from "./views.js";
 import { matchView } from "./match.js";
-import { esc } from "./util.js";
+import { liveView } from "./live.js";
+import { api, esc } from "./util.js";
 
+// [patrón, vista, sección del menú]
 const routes = [
-  [/^#?\/?$/, homeView],
-  [/^#\/equipo\/(\d+)$/, teamView],
-  [/^#\/temporada\/(\d+)$/, seasonView],
-  [/^#\/partido\/(\d+)(?:\/(\w+))?$/, matchView],
-  [/^#\/ajustes$/, settingsView],
-  [/^#\/ayuda$/, helpView],
+  [/^#?\/?$/, homeView, "home"],
+  [/^#\/equipos$/, teamsView, "teams"],
+  [/^#\/equipo\/(\d+)$/, teamView, "teams"],
+  [/^#\/temporada\/(\d+)$/, seasonView, "teams"],
+  [/^#\/partido\/(\d+)(?:\/(\w+))?$/, matchView, "home"],
+  [/^#\/directo\/(\d+)$/, liveView, "live"],
+  [/^#\/ajustes$/, settingsView, "settings"],
+  [/^#\/ayuda$/, helpView, "help"],
 ];
 
 let cleanup = null;
+let navCounter = 0;
 
 async function router() {
   const hash = location.hash || "#/";
@@ -20,21 +25,37 @@ async function router() {
     try { cleanup(); } catch (e) { console.error(e); }
     cleanup = null;
   }
-  for (const [re, view] of routes) {
+  for (const [re, view, section] of routes) {
     const m = hash.match(re);
-    if (m) {
-      try {
-        cleanup = (await view(root, ...m.slice(1))) || null;
-      } catch (e) {
-        console.error(e);
-        root.innerHTML = `<div class="page"><div class="card"><h2>Algo ha fallado</h2><p>${esc(e.message)}</p><a href="#/">Volver al inicio</a></div></div>`;
-      }
-      document.querySelectorAll(".topbar nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === hash));
-      return;
+    if (!m) continue;
+    document.body.classList.toggle("live-mode", section === "live");
+    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === section));
+    // Cada pantalla pinta en su propio contenedor: si una carga lenta termina
+    // después de cambiar de pantalla, escribe en un nodo que ya no se ve.
+    const host = document.createElement("div");
+    host.className = "view";
+    root.replaceChildren(host);
+    const nav = ++navCounter;
+    try {
+      const fn = (await view(host, ...m.slice(1))) || null;
+      if (nav === navCounter) cleanup = fn;
+      else if (fn) fn();
+    } catch (e) {
+      console.error(e);
+      host.innerHTML = `<div class="page"><div class="card"><h2>Algo ha fallado</h2><p>${esc(e.message)}</p><a href="#/">Volver al panel</a></div></div>`;
     }
+    window.scrollTo(0, 0);
+    return;
   }
-  root.innerHTML = `<div class="page"><p>Página no encontrada. <a href="#/">Volver al inicio</a></p></div>`;
+  root.innerHTML = `<div class="page"><p>Página no encontrada. <a href="#/">Volver al panel</a></p></div>`;
 }
 
 window.addEventListener("hashchange", router);
 router();
+
+api("/api/info").then((i) => (document.getElementById("version").textContent = "v" + i.version)).catch(() => {});
+
+// App instalable (PC y móvil). El navegador solo lo permite en conexiones seguras o en localhost.
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

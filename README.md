@@ -13,6 +13,9 @@ Pensado para entrenadores de equipos pequeños que no pueden pagar Hudl, Balltim
 - **Compartir sin servidores**: el informe es un único archivo HTML que se abre en cualquier móvil (WhatsApp, correo,
   o PDF desde el navegador). Opcionalmente, publícalo gratis en GitHub Pages con un enlace.
 - **Temporada**: acumulado de todos los partidos y tendencias.
+- **PC y móvil**: se abre como un programa en el ordenador y se puede usar desde el móvil por la wifi
+  (con un código QR). Se instala como app en los dos.
+- **En directo**: apunta el partido desde el móvil en la banda, sin vídeo, con botones grandes.
 
 Todo se guarda en la carpeta `datos/` (una base de datos SQLite y tus vídeos). No se sube nada a internet salvo
 que tú publiques un informe.
@@ -28,6 +31,24 @@ que tú publiques un informe.
    (descarga 1-2 GB). Sin ella la IA detecta rallies y sigue el balón solo por movimiento.
 
 En macOS o Linux: `./iniciar.sh`.
+
+La app se abre en su propia ventana, como un programa. Para tenerla en el escritorio y el menú Inicio:
+*Ajustes → Instalar en este ordenador*.
+
+### Usarla desde el móvil
+
+1. En el ordenador, abre la app con **`iniciar-con-movil.bat`** (si Windows pregunta por el firewall, permite
+   las redes privadas).
+2. Ve a *Ajustes → Conectar el móvil* y escanea el código QR con el móvil, conectado a la **misma wifi**.
+3. En el móvil: *Añadir a pantalla de inicio* (Android: menú ⋮ · iPhone: botón Compartir) para tenerla como app.
+
+El código QR lleva una clave: sin ella nadie más de la red puede entrar. Todo sigue guardándose en el ordenador.
+
+### Modo En directo
+
+Para apuntar un partido sin vídeo desde la banda: crea el partido con **En directo**, pulsa *Empezar* y, en cada
+jugada, toca dorsal → fundamento → valoración. Las acciones que acaban el punto (ace, punto de ataque o bloqueo,
+errores) suman el punto solas; si el rally acaba de otra forma, pulsa *+1* en el equipo que lo gana.
 
 ¿Quieres verla funcionando sin vídeo? En la pantalla de inicio pulsa **«Ver un partido de ejemplo»**
 (datos simulados).

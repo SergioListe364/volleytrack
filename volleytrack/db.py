@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS matches (
     video_height INTEGER,
     court_calibration TEXT,            -- JSON: 4 esquinas en la imagen (0-1)
     set_starts TEXT,                   -- JSON: segundo del vídeo en que empieza cada set
+    live_start REAL,                   -- marca de tiempo (epoch) del modo En directo
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -133,7 +134,18 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    # Columnas añadidas en versiones posteriores: se crean si faltan.
+    MIGRATIONS = {"matches": {"live_start": "REAL"}}
+
+    def _migrate(self) -> None:
+        for table, cols in self.MIGRATIONS.items():
+            have = {r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            for col, kind in cols.items():
+                if col not in have:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
