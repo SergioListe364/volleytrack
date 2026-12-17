@@ -1,2 +1,117 @@
-# volleytrack
-App local para estadísticas de voleibol a partir de vídeo con IA
+# VolleyTrack 🏐
+
+Estadísticas de voleibol a partir del vídeo de tus partidos, **en tu propio ordenador y gratis**.
+Pensado para entrenadores de equipos pequeños que no pueden pagar Hudl, Balltime o DataVolley.
+
+- **Etiquetado rápido con el teclado**, al estilo DataVolley: `7A#` = la número 7 ataca y hace punto.
+- **IA que ve el vídeo**: encuentra los rallies, sigue el balón y a los jugadores y te **propone** cada acción
+  (saque, recepción, colocación, ataque, bloqueo, defensa y si acabó en punto o error). Tú aceptas o corriges.
+- **Estadísticas completas**: por jugador, por equipo, side-out y break por rotación, evolución del marcador,
+  origen de los puntos y mapas de calor de saques y ataques por zonas.
+- **Vídeo de cada estadística**: pulsa un número (por ejemplo, los ataques fallados de la 9) y la app te enseña esas jugadas;
+  con un botón creas un MP4 con todas ellas.
+- **Compartir sin servidores**: el informe es un único archivo HTML que se abre en cualquier móvil (WhatsApp, correo,
+  o PDF desde el navegador). Opcionalmente, publícalo gratis en GitHub Pages con un enlace.
+- **Temporada**: acumulado de todos los partidos y tendencias.
+
+Todo se guarda en la carpeta `datos/` (una base de datos SQLite y tus vídeos). No se sube nada a internet salvo
+que tú publiques un informe.
+
+## Instalación y uso (Windows)
+
+1. Instala **Python 3.10 o superior** desde <https://www.python.org/downloads/> y marca
+   **«Add python.exe to PATH»** durante la instalación.
+2. Descarga este repositorio (botón verde *Code → Download ZIP*) y descomprímelo.
+3. Haz doble clic en **`iniciar.bat`**. La primera vez tarda unos minutos en preparar todo.
+   Se abrirá el navegador en <http://127.0.0.1:8765>.
+4. (Opcional, recomendado) Para la IA completa que detecta jugadores, haz doble clic en **`instalar-ia.bat`**
+   (descarga 1-2 GB). Sin ella la IA detecta rallies y sigue el balón solo por movimiento.
+
+En macOS o Linux: `./iniciar.sh`.
+
+¿Quieres verla funcionando sin vídeo? En la pantalla de inicio pulsa **«Ver un partido de ejemplo»**
+(datos simulados).
+
+## Flujo de trabajo
+
+1. **Equipo**: crea tu equipo y la plantilla con los dorsales.
+2. **Partido**: crea el partido y carga el vídeo. Si el navegador no puede reproducirlo (por ejemplo vídeos HEVC
+   de iPhone), la app te ofrece convertirlo.
+3. **Ajustes del partido**:
+   - *Calibrar el campo*: marca las 4 esquinas en el vídeo. La IA lo necesita para saber de qué equipo es cada toque.
+   - *Alineación inicial* de cada set (P1 a P6 y quién saca), para calcular las rotaciones.
+4. **Etiquetar**: reproduce y escribe códigos (ver abajo). Marca el inicio de cada set con «Empieza un set aquí».
+   Haz clic en el campo pequeño para indicar dónde cae el balón (para los mapas de calor).
+5. **Sugerencias IA**: pulsa *Analizar vídeo*, espera (de 20 a 90 min por partido sin tarjeta gráfica) y revisa:
+   `↑`/`↓` para moverte, `Intro` para aceptar, `Supr` para descartar. Solo cuenta lo aceptado.
+6. **Estadísticas**: consulta, pulsa números para ver las jugadas y exporta el informe.
+
+### Códigos de etiquetado
+
+`[a][dorsal]FUNDAMENTO[valoración]` — la `a` delante indica el **rival**.
+
+| Fundamento | | Valoración | |
+|---|---|---|---|
+| `S` saque | | `#` perfecto / punto | |
+| `R` recepción | | `+` positivo | |
+| `E` colocación | | `!` regular (por defecto) | |
+| `A` ataque | | `-` negativo | |
+| `B` bloqueo | | `/` pobre (ataque: bloqueado) | |
+| `D` defensa | | `=` error | |
+| `F` balón fácil | | | |
+
+Ejemplos: `7A#`, `4R+`, `S=` (error de saque sin indicar quién), `a10A#` (punto de ataque del rival 10).
+
+Teclas: `Espacio` reproducir/pausar · `←`/`→` 2 s (con `Mayús` 10 s) · `↑`/`↓` velocidad ·
+`Ctrl+Z` borra la última acción · `P`/`O` con el cuadro vacío: punto nuestro/rival cuando el rally acaba sin acción etiquetada.
+
+### Indicadores
+
+- **Side-out**: % de puntos ganados cuando saca el rival. **Break**: % ganados con nuestro saque.
+- **Eficacia de ataque**: (puntos − errores − bloqueados) ÷ ataques. **Eficacia de saque**: (aces − errores) ÷ saques.
+- **Recepción**: % perfecta (`#`), % positiva (`#` y `+`) y media en escala 0-3.
+- El marcador, quién saca y la rotación se deducen de las acciones: un `#` en saque/ataque/bloqueo es punto
+  del que lo hace y un `=` es punto del contrario.
+
+## Cómo funciona la IA
+
+1. **Rallies**: mide cuánto se mueve la imagen (dentro del campo, si está calibrado). Durante el juego hay
+   mucho más movimiento que entre puntos; un umbral adaptativo separa ambos.
+2. **Balón y jugadores**: con YOLO (modelo `yolo11n`, se descarga solo la primera vez) o, sin él, buscando
+   manchas pequeñas, redondas y rápidas. Un seguimiento con velocidad constante descarta falsos positivos.
+3. **Toques**: cambios bruscos de dirección del balón. El equipo sale del campo en el que pisa el jugador más cercano.
+4. **Acciones**: el orden de los toques (saque → recepción → colocación → ataque → defensa/bloqueo…) y, para la
+   última, si el balón bota dentro del campo contrario (punto) o fuera/en el propio (error).
+
+Precisión esperable con cámara desde la grada: los rallies se detectan bien; los toques y el equipo, razonablemente
+(mejor cuanto más alta y quieta esté la cámara); **el dorsal de quien toca hay que ponerlo a mano**. Por eso todo lo de la IA
+llega como sugerencia.
+
+## Compartir con un enlace (GitHub Pages)
+
+1. Crea un repositorio **público** vacío en GitHub, por ejemplo `volleytrack-informes`.
+2. Pega su dirección en *Ajustes* de la app.
+3. En las estadísticas pulsa *Publicar enlace*. La app usa el `git` de tu ordenador con tu cuenta.
+4. La primera vez, en GitHub: *Settings → Pages → Branch: `gh-pages`*.
+
+Lo publicado lo puede ver cualquiera con el enlace.
+
+## Para desarrolladores
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest          # pruebas (incluye un vídeo sintético para la IA)
+.venv/bin/python -m volleytrack     # arranca en http://127.0.0.1:8765
+```
+
+Estructura:
+
+- `volleytrack/app.py` — API local (FastAPI) y servidor de la interfaz.
+- `volleytrack/stats.py` — marcador, rotaciones e indicadores.
+- `volleytrack/ai/` — vídeo, rallies, detección, seguimiento, toques y el análisis completo.
+- `volleytrack/report.py` — datos del informe y exportación HTML; `publish.py` — GitHub Pages.
+- `volleytrack/static/` — interfaz web sin dependencias ni compilación; `report.js` dibuja el informe
+  tanto en la app como en el HTML exportado.
+
+Licencias de terceros: `ultralytics` (YOLO) es AGPL-3.0; si algún día quieres vender la app, revisa esa licencia o
+sustituye el detector.

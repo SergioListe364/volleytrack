@@ -1,0 +1,3 @@
+# IA completa: detección de jugadores y balón con YOLO (ocupa ~1 GB con PyTorch)
+-r requirements.txt
+ultralytics>=8.3
