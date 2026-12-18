@@ -141,3 +141,41 @@ def motion_signal(frames, mask: np.ndarray | None = None) -> tuple[np.ndarray, n
             values.append(float(moving.sum()) / denom)
         prev = g
     return np.asarray(times), np.asarray(values)
+
+
+@dataclass
+class Pause:
+    start: float  # final del rally anterior
+    end: float  # inicio del rally siguiente
+    kind: str  # 'set' (descanso entre sets) o 'pausa' (tiempo muerto, cambio…)
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+def detect_pauses(
+    segments: list[Segment],
+    *,
+    set_gap: float = 100.0,
+    pause_gap: float = 28.0,
+    min_rallies_per_set: int = 15,
+) -> list[Pause]:
+    """Huecos largos entre rallies.
+
+    Entre puntos normales pasan 10-20 s. Un tiempo muerto o un cambio paran
+    el juego unos 30-60 s, y entre sets hay unos 3 minutos. Un hueco cuenta
+    como fin de set solo si desde el anterior se han jugado bastantes rallies
+    (un set a 25 tiene como mínimo 25 puntos).
+    """
+    out: list[Pause] = []
+    since_set = 0
+    for prev, nxt in zip(segments, segments[1:]):
+        since_set += 1
+        gap = nxt.start - prev.end
+        if gap >= set_gap and since_set >= min_rallies_per_set:
+            out.append(Pause(prev.end, nxt.start, "set"))
+            since_set = 0
+        elif gap >= pause_gap:
+            out.append(Pause(prev.end, nxt.start, "pausa"))
+    return out

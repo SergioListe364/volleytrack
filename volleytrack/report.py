@@ -36,7 +36,9 @@ def match_data(db: Database, match_id: int, *, include_ai: bool = True) -> dict[
     events = db.all("SELECT * FROM events WHERE match_id = ? ORDER BY t", (match_id,))
     rallies = db.all("SELECT * FROM rallies WHERE match_id = ? ORDER BY start_t", (match_id,))
     lineups = db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
-    stats = analyse(events=events, rallies=rallies, players=players, lineups=lineups, include_suggested=include_ai)
+    subs = db.all("SELECT * FROM substitutions WHERE match_id = ? ORDER BY t", (match_id,))
+    stats = analyse(events=events, rallies=rallies, players=players, lineups=lineups, include_suggested=include_ai,
+                    substitutions=subs)
     presence = db.one("SELECT data FROM tracks WHERE match_id = ? AND kind = 'players'", (match_id,))
     return {
         "kind": "match",

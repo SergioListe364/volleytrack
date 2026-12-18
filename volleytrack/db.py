@@ -60,6 +60,16 @@ CREATE TABLE IF NOT EXISTS lineups (
     PRIMARY KEY (match_id, set_number)
 );
 
+-- Cambios de jugadores: desde ``t`` (segundos del vídeo o del directo) ``player_in`` ocupa el sitio de ``player_out``.
+CREATE TABLE IF NOT EXISTS substitutions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    set_number INTEGER NOT NULL DEFAULT 1,
+    t REAL NOT NULL,
+    player_out INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    player_in INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS rallies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,

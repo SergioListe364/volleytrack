@@ -41,3 +41,25 @@ def test_rally_winner():
     assert rally_winner([act("A", "A", "#")]) == "A"
     assert rally_winner([act("A", "A", "=")]) == "B"
     assert rally_winner([]) is None
+
+
+def test_substitution_takes_the_slot():
+    from volleytrack.stats import positions_at
+
+    subs = [{"set_number": 1, "t": 10.0, "player_out": 2, "player_in": 7}]
+    assert positions_at([1, 2, 3, 4, 5, 6], subs, 1, 5.0) == [1, 2, 3, 4, 5, 6]
+    assert positions_at([1, 2, 3, 4, 5, 6], subs, 1, 12.0) == [1, 7, 3, 4, 5, 6]
+    assert positions_at([1, 2, 3, 4, 5, 6], subs, 2, 12.0) == [1, 2, 3, 4, 5, 6]
+
+
+def test_reconcile_winners_uses_next_serve():
+    from volleytrack.ai.players import reconcile_winners
+
+    r1 = [act("A", "S"), act("B", "R"), act("B", "E"), act("B", "A")]  # sin bote claro
+    r2 = [act("B", "S")]  # saca B: B ganó el rally 1
+    r3 = [act("A", "S"), act("B", "R")]
+    r4 = [act("A", "S")]  # saca A: el último toque (recepción de B) fue error y el saque, ace
+    assert reconcile_winners([(1, r1), (1, r2), (1, r3), (1, r4)]) == 3
+    assert r1[-1]["grade"] == "#" and rally_winner(r1) == "B"
+    assert r2[0]["grade"] == "="  # saque fallado: luego saca A
+    assert r3[-1]["grade"] == "=" and r3[0]["grade"] == "#" and rally_winner(r3) == "A"

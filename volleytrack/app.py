@@ -141,6 +141,14 @@ class SetStartsIn(BaseModel):
     starts: list[float] = []
 
 
+class SubstitutionIn(BaseModel):
+    t: float = Field(0, ge=0)
+    live: bool = False  # modo En directo: el servidor pone el tiempo
+    set_number: Optional[int] = Field(None, ge=1, le=5)
+    player_out: int
+    player_in: int
+
+
 class LineupIn(BaseModel):
     positions: list[Optional[int]] = Field(min_length=6, max_length=6)
     serving_first: Team = "A"
@@ -422,6 +430,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         m["players"] = db.all("SELECT * FROM players WHERE team_id = ? ORDER BY number", (m["team_id"],))
         lus = db.all("SELECT * FROM lineups WHERE match_id = ? ORDER BY set_number", (match_id,))
         m["lineups"] = [{**lu, "positions": loads(lu["positions"])} for lu in lus]
+        m["substitutions"] = db.all("SELECT * FROM substitutions WHERE match_id = ? ORDER BY t, id", (match_id,))
         return m
 
     @app.put("/api/matches/{match_id}")
@@ -537,6 +546,29 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
             (match_id, set_number, dumps(body.positions), body.serving_first),
         )
         return get_match(match_id)
+
+    # -- cambios de jugadores --
+    @app.post("/api/matches/{match_id}/substitutions")
+    def add_substitution(match_id: int, body: SubstitutionIn) -> dict[str, Any]:
+        m = match_or_404(match_id)
+        if body.player_in == body.player_out:
+            raise HTTPException(400, "Elige dos jugadores distintos")
+        mine = {r["id"] for r in db.all("SELECT id FROM players WHERE team_id = ?", (m["team_id"],))}
+        if body.player_in not in mine or body.player_out not in mine:
+            raise HTTPException(400, "Los dos jugadores tienen que ser de la plantilla")
+        t = live_now(m) if body.live else body.t
+        set_number = body.set_number or set_for(m, t)
+        db.insert("substitutions", {"match_id": match_id, "set_number": set_number, "t": round(t, 2),
+                                    "player_out": body.player_out, "player_in": body.player_in})
+        return get_match(match_id)
+
+    @app.delete("/api/substitutions/{sub_id}")
+    def delete_substitution(sub_id: int) -> dict[str, Any]:
+        row = db.one("SELECT match_id FROM substitutions WHERE id = ?", (sub_id,))
+        if not row:
+            raise HTTPException(404, "Cambio no encontrado")
+        db.run("DELETE FROM substitutions WHERE id = ?", (sub_id,))
+        return get_match(row["match_id"])
 
     # -- acciones --
     @app.get("/api/matches/{match_id}/events")

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ..stats import positions_at as _positions_with_subs
+
 SETTER_WORDS = ("coloc",)
 
 
@@ -45,6 +47,8 @@ def rally_winner(acts: Sequence[dict]) -> str | None:
         return None
     last = acts[-1]
     other = "B" if last["team"] == "A" else "A"
+    if last.get("winner_hint"):
+        return last["winner_hint"]
     if last["grade"] == "#":
         return last["team"]
     if last["grade"] == "=":
@@ -53,10 +57,47 @@ def rally_winner(acts: Sequence[dict]) -> str | None:
     return last["team"]
 
 
+def reconcile_winners(rallies: Sequence[tuple[int, list[dict]]]) -> int:
+    """Usa el saque siguiente para saber quién ganó cada punto.
+
+    En voleibol saca el equipo que ganó el punto anterior, así que el saque
+    del rally siguiente (si la IA lo ve) dice quién ganó este. Con eso se
+    completan las valoraciones que la IA no pudo decidir por el bote:
+
+    * si tocó último el ganador → su saque/ataque/bloqueo fue punto (``#``);
+    * si tocó último el perdedor → ese toque fue un error (``=``) y, si justo
+      antes atacó o sacó el ganador, esa acción fue el punto (``#``).
+
+    Devuelve cuántos rallies se han completado así.
+    """
+    fixed = 0
+    for (set_a, acts), (set_b, nxt) in zip(rallies, rallies[1:]):
+        if set_a != set_b or not acts or not nxt or nxt[0]["skill"] != "S":
+            continue
+        winner = nxt[0]["team"]
+        last = acts[-1]
+        if last["grade"] != "!":
+            continue  # ya decidido por el bote: no lo tocamos
+        if last["team"] == winner:
+            if last["skill"] in ("S", "A", "B"):
+                last["grade"] = "#"
+            else:
+                last["grade"] = "+"  # balón ganado sin remate claro: el rally igualmente es suyo
+                last["winner_hint"] = winner
+        else:
+            last["grade"] = "="
+            prev = acts[-2] if len(acts) > 1 else None
+            if prev and prev["team"] == winner and prev["skill"] in ("S", "A", "B") and prev["grade"] == "!":
+                prev["grade"] = "#"
+        fixed += 1
+    return fixed
+
+
 def attribute_players(
     rallies: Sequence[tuple[int, list[dict]]],
     lineups: dict[int, dict[str, Any]],
     players: Sequence[dict[str, Any]],
+    substitutions: Sequence[dict[str, Any]] | None = None,
 ) -> int:
     """Rellena ``player_id`` en las acciones de nuestro equipo. Devuelve cuántas asignó.
 
@@ -72,7 +113,7 @@ def attribute_players(
         lu = lineups.get(set_no)
         if not lu or len(lu.get("positions") or []) < 6:
             continue
-        positions = lu["positions"]
+        positions = _positions_with_subs(lu["positions"], list(substitutions or []), set_no, acts[0].get("t", 0.0) if acts else 0.0)
         if set_no not in rotation:
             rotation[set_no] = 0
             serving[set_no] = lu.get("serving_first") or "A"

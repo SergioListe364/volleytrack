@@ -23,8 +23,8 @@ import numpy as np
 
 from ..db import Database, dumps, loads
 from .geometry import Court
-from .rallies import motion_signal, segment_rallies
-from .players import attribute_players, rally_winner
+from .rallies import detect_pauses, motion_signal, segment_rallies
+from .players import attribute_players, rally_winner, reconcile_winners
 from .touches import assign_sides, find_touches, infer_actions, landing_point, set_for_time
 
 Progress = Callable[[float, str], None]
@@ -105,6 +105,14 @@ def analyse_match(
 
     times, motion = motion_signal(motion_frames(), mask=mask)
     segments = segment_rallies(times, motion)
+    pauses = detect_pauses(segments)
+    # Si el entrenador no ha marcado dónde empieza cada set, lo deducimos de los descansos largos.
+    auto_sets = not loads(match.get("set_starts"), [])
+    if auto_sets:
+        starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
+        if starts:
+            db.update("matches", match_id, {"set_starts": dumps(starts)})
+            set_of = set_for_time(starts)
     progress(0.25, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
 
     # 2-3) Balón, jugadores y acciones en cada rally -------------------------
@@ -161,10 +169,13 @@ def analyse_match(
         for lu in db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
     }
     players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
-    n_players = attribute_players(rally_acts, lineups, players)
+    reconcile_winners(rally_acts)
+    subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
+    n_players = attribute_players(rally_acts, lineups, players, subs)
     for (set_no, acts), row in zip(rally_acts, rally_rows):
         row["winner"] = rally_winner(acts)
         for a in acts:
+            a.pop("winner_hint", None)
             event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
 
     # 5) Guardar ----------------------------------------------------------
@@ -188,7 +199,10 @@ def analyse_match(
             "t": [round(float(x), 2) for x in times[::2]],
             "v": [round(float(x), 4) for x in motion[::2]],
         }
-        for kind, data in (("motion", motion_data), ("players", presence), ("ball", ball_tracks)):
+        pause_data = [
+            {"start": round(p.start, 2), "end": round(p.end, 2), "kind": p.kind, "set": set_of(p.end)} for p in pauses
+        ]
+        for kind, data in (("motion", motion_data), ("players", presence), ("ball", ball_tracks), ("pauses", pause_data)):
             c.execute(
                 "INSERT INTO tracks (match_id, kind, data) VALUES (?, ?, ?)"
                 " ON CONFLICT(match_id, kind) DO UPDATE SET data = excluded.data",

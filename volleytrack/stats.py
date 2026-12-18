@@ -177,6 +177,19 @@ def build_rallies(
     return out
 
 
+def positions_at(positions: list[Any], subs: list[dict[str, Any]] | None, set_number: int, t: float) -> list[Any]:
+    """Alineación (P1..P6 en la rotación inicial) con los cambios hechos hasta ``t`` en ese set.
+
+    Quien entra ocupa el hueco de quien sale, así que las rotaciones siguen valiendo.
+    """
+    out = list(positions)
+    for sb in sorted(subs or [], key=lambda x: x["t"]):
+        if sb["set_number"] != set_number or sb["t"] > t:
+            continue
+        out = [sb["player_in"] if pid == sb["player_out"] else pid for pid in out]
+    return out
+
+
 def _lineup_for(lineups: dict[int, dict[str, Any]], set_number: int) -> dict[str, Any] | None:
     return lineups.get(set_number)
 
@@ -188,6 +201,7 @@ def analyse(
     players: list[dict[str, Any]] | None = None,
     lineups: list[dict[str, Any]] | None = None,
     include_suggested: bool = False,
+    substitutions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Calcula todas las estadísticas de un partido.
 
@@ -257,7 +271,8 @@ def analyse(
         lu = _lineup_for(lineup_map, s)
         server_name = None
         if lu and serving == "A":
-            pid = lu["positions"][rotation_now] if len(lu["positions"]) > rotation_now else None
+            current = positions_at(lu["positions"], substitutions, s, r.start_t)
+            pid = current[rotation_now] if len(current) > rotation_now else None
             if pid in player_by_id:
                 p = player_by_id[pid]
                 server_name = f"#{p['number']} {p['name']}".strip()

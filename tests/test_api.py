@@ -222,3 +222,19 @@ def test_video_from_link(client, tmp_path, monkeypatch):
         assert job["status"] == "error" and "No se pudo descargar" in job["message"]
     finally:
         srv.shutdown()
+
+
+def test_substitutions_change_the_server(client):
+    team, ids, match = setup_match(client)
+    mid = match["id"]
+    sub = client.post(f"/api/teams/{team['id']}/players", json={"number": 20, "name": "Suplente"}).json()["id"]
+    client.put(f"/api/matches/{mid}/lineups/1", json={"positions": [ids[n] for n in (1, 4, 7, 9, 11, 13)], "serving_first": "A"})
+    assert client.post(f"/api/matches/{mid}/substitutions", json={"t": 5, "player_out": ids[1], "player_in": ids[1]}).status_code == 400
+    m = client.post(f"/api/matches/{mid}/substitutions", json={"t": 5, "player_out": ids[1], "player_in": sub}).json()
+    assert m["substitutions"][0]["player_in"] == sub and m["substitutions"][0]["set_number"] == 1
+    client.post(f"/api/matches/{mid}/events", json={"t": 2, "team": "A", "skill": "S", "grade": "#"})
+    client.post(f"/api/matches/{mid}/events", json={"t": 20, "team": "A", "skill": "S", "grade": "#"})
+    rallies = client.get(f"/api/matches/{mid}/stats").json()["stats"]["rallies"]
+    assert rallies[0]["server"] == "#1 J1" and rallies[1]["server"] == "#20 Suplente"
+    sid = m["substitutions"][0]["id"]
+    assert client.delete(f"/api/substitutions/{sid}").json()["substitutions"] == []
