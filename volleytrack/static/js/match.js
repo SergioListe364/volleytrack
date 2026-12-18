@@ -267,10 +267,12 @@ export async function matchView(root, id, initialTab) {
   function drawOverlay() {
     const ctx = overlay.getContext("2d");
     ctx.clearRect(0, 0, overlay.width, overlay.height);
-    const show = S.tab === "ajustes" || S.calib;
+    const show = S.tab === "ajustes" || S.calib || S.roiPick;
     if (!show) return;
     const r = videoRect();
     const P = ([x, y]) => [r.x + x * r.w, r.y + y * r.h];
+    drawScoreboardBox(ctx, P);
+    if (S.roiPick) return;
     const pts = S.calib || S.match.court_calibration;
     if (!pts) return;
     ctx.lineWidth = 2;
@@ -299,7 +301,40 @@ export async function matchView(root, id, initialTab) {
       ctx.fillText(String(i + 1), x - 3, y + 4);
     });
   }
-  overlay.addEventListener("click", (e) => {
+  // Recuadro del marcador de puntos (si se ve en el vídeo)
+  function drawScoreboardBox(ctx, P) {
+    const pick = S.roiPick;
+    const roi = pick ? (pick.length === 2 ? [...pick[0], ...pick[1]] : null) : S.match.scoreboard_roi;
+    if (pick) pick.forEach((p) => { const [x, y] = P(p); ctx.fillStyle = "#ffdc00"; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); });
+    if (!roi) return;
+    const [x0, y0] = P([roi[0], roi[1]]), [x1, y1] = P([roi[2], roi[3]]);
+    ctx.strokeStyle = "rgba(255, 220, 0, .95)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    ctx.setLineDash([]);
+    ctx.font = "bold 12px system-ui";
+    ctx.fillStyle = "rgba(255, 220, 0, .95)";
+    ctx.fillText("MARCADOR", Math.min(x0, x1), Math.max(y0, y1) + 14);
+  }
+  overlay.addEventListener("click", async (e) => {
+    if (S.roiPick) {
+      const r = videoRect();
+      const b = overlay.getBoundingClientRect();
+      const x = (e.clientX - b.left - r.x) / r.w, y = (e.clientY - b.top - r.y) / r.h;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      S.roiPick.push([Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000]);
+      drawOverlay();
+      if (S.roiPick.length === 2) {
+        try {
+          S.match = await api(`/api/matches/${S.id}/scoreboard`, { method: "PUT", body: { roi: [...S.roiPick[0], ...S.roiPick[1]] } });
+          toast("Marcador guardado: la IA lo usará al analizar");
+        } catch (err) { toast(err.message, "error"); }
+        S.roiPick = null;
+        renderSide(); drawOverlay();
+      } else renderSide();
+      return;
+    }
     if (!S.calib) return;
     const r = videoRect();
     const b = overlay.getBoundingClientRect();
@@ -359,8 +394,8 @@ export async function matchView(root, id, initialTab) {
     $(".match-body").hidden = statsTab;
     $("#stats-full").hidden = !statsTab;
     if (statsTab) { video.pause(); renderStats(); } else renderSide();
-    if (tab !== "ajustes") S.calib = null;
-    overlay.classList.toggle("active", !!S.calib);
+    if (tab !== "ajustes") { S.calib = null; S.roiPick = null; }
+    overlay.classList.toggle("active", !!(S.calib || S.roiPick));
     drawOverlay();
   }
   root.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
@@ -370,7 +405,7 @@ export async function matchView(root, id, initialTab) {
     if (S.tab === "etiquetar") renderTagger(side);
     else if (S.tab === "sugerencias") renderSuggestions(side);
     else if (S.tab === "ajustes") renderSettings(side);
-    overlay.classList.toggle("active", !!S.calib);
+    overlay.classList.toggle("active", !!(S.calib || S.roiPick));
   }
 
   // ---------------------------------------------------------------- etiquetado
@@ -746,6 +781,27 @@ export async function matchView(root, id, initialTab) {
           ${m.court_calibration ? `<button class="btn ghost" id="calib-clear">Quitar</button>` : ""}</div>`}
       </div>
       <div class="card tight">
+        <h3>Inicio y final del partido</h3>
+        <p class="small muted">Para que la IA no cuente el calentamiento ni lo de después. Pausa el vídeo justo antes del primer saque y pulsa «Empieza aquí».</p>
+        <div class="row wrap bounds-row">
+          <span>Inicio: ${m.match_start != null ? `<button class="icon mono" data-goto="${m.match_start}">${fmtTime(m.match_start)}</button>` : `<span class="muted">sin marcar</span>`}</span>
+          <button class="btn small ghost" data-bound="start" ${m.has_video ? "" : "disabled"}>Empieza aquí</button>
+          <span>Final: ${m.match_end != null ? `<button class="icon mono" data-goto="${m.match_end}">${fmtTime(m.match_end)}</button>` : `<span class="muted">sin marcar</span>`}</span>
+          <button class="btn small ghost" data-bound="end" ${m.has_video ? "" : "disabled"}>Acaba aquí</button>
+          ${m.match_start != null || m.match_end != null ? `<button class="icon" data-bound="clear" title="Quitar">✕</button>` : ""}
+        </div>
+        <div id="ai-bounds"></div>
+      </div>
+      <div class="card tight">
+        <h3>Marcador en el vídeo</h3>
+        ${S.roiPick ? `<p class="callout">Haz clic en el vídeo: <strong>${S.roiPick.length === 0 ? "1. esquina de ARRIBA A LA IZQUIERDA del marcador" : "2. esquina de ABAJO A LA DERECHA"}</strong></p>
+          <button class="btn small ghost" id="roi-cancel">Cancelar</button>`
+        : `<p class="small muted">Si en la imagen se ve un marcador de puntos, enmárcalo. La IA mira cuándo cambia para saber cuándo acaba cada punto y cuándo empieza y acaba el partido.</p>
+          <p>${m.scoreboard_roi ? `<span class="pill ok">✓ Marcado</span>` : `<span class="pill">Sin marcar</span>`}</p>
+          <div class="row"><button class="btn small" id="roi-start" ${m.has_video ? "" : "disabled"}>${m.scoreboard_roi ? "Volver a marcar" : "Marcar el marcador"}</button>
+          ${m.scoreboard_roi ? `<button class="btn small ghost" id="roi-clear">Quitar</button>` : ""}</div>`}
+      </div>
+      <div class="card tight">
         <h3>Alineación inicial por set</h3>
         <p class="small muted">Con ella se calculan las rotaciones (P1 es quien saca).</p>
         <div class="row"><label>Set <select id="lu-set">${Array.from({ length: nSets }, (_, i) => `<option>${i + 1}</option>`).join("")}</select></label></div>
@@ -806,6 +862,36 @@ export async function matchView(root, id, initialTab) {
     lu(1);
     side.querySelector("#lu-set").addEventListener("change", (e) => lu(Number(e.target.value)));
 
+    side.querySelectorAll("[data-bound]").forEach((b) => b.addEventListener("click", async () => {
+      const cur = { start: S.match.match_start ?? null, end: S.match.match_end ?? null };
+      if (b.dataset.bound === "clear") Object.assign(cur, { start: null, end: null });
+      else cur[b.dataset.bound] = Math.round(now() * 100) / 100;
+      try {
+        S.match = await api(`/api/matches/${S.id}/bounds`, { method: "PUT", body: cur });
+        toast(b.dataset.bound === "clear" ? "Inicio y final quitados" : "Guardado: la IA solo analizará el partido");
+      } catch (err) { toast(err.message, "error"); }
+      renderSide();
+    }));
+    api(`/api/matches/${S.id}/tracks/bounds`).then((bd) => {
+      const box = side.querySelector("#ai-bounds");
+      if (!box || !bd || bd.start == null || S.match.match_start != null) return;
+      const why = bd.source === "marcador" ? "por el marcador" : "porque antes parece calentamiento";
+      box.innerHTML = `<p class="small">La IA cree que el partido empieza en <button class="icon mono" data-goto="${bd.start}">${fmtTime(bd.start)}</button>
+        ${bd.end != null ? `y acaba en <button class="icon mono" data-goto="${bd.end}">${fmtTime(bd.end)}</button>` : ""} (${why}).
+        <button class="btn small ghost" id="use-ai-bounds">Usar</button></p>`;
+      box.querySelectorAll("[data-goto]").forEach((x) => x.addEventListener("click", () => seek(Number(x.dataset.goto))));
+      box.querySelector("#use-ai-bounds").addEventListener("click", async () => {
+        S.match = await api(`/api/matches/${S.id}/bounds`, { method: "PUT", body: { start: bd.start, end: bd.end ?? S.match.match_end ?? null } });
+        toast("Usando el inicio y final que propone la IA");
+        renderSide();
+      });
+    }).catch(() => {});
+    side.querySelector("#roi-start")?.addEventListener("click", () => { video.pause(); S.calib = null; S.roiPick = []; renderSide(); drawOverlay(); });
+    side.querySelector("#roi-cancel")?.addEventListener("click", () => { S.roiPick = null; renderSide(); drawOverlay(); });
+    side.querySelector("#roi-clear")?.addEventListener("click", async () => {
+      S.match = await api(`/api/matches/${S.id}/scoreboard`, { method: "PUT", body: { roi: null } });
+      renderSide(); drawOverlay();
+    });
     side.querySelector("#calib-start")?.addEventListener("click", startCalibration);
     side.querySelector("#calib-clear")?.addEventListener("click", async () => {
       S.match = await api(`/api/matches/${S.id}/calibration`, { method: "PUT", body: { corners: null } });

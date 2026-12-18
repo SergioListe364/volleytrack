@@ -23,7 +23,8 @@ import numpy as np
 
 from ..db import Database, dumps, loads
 from .geometry import Court
-from .rallies import detect_pauses, motion_signal, segment_rallies
+from .rallies import detect_pauses, motion_signal, segment_rallies, trim_warmup
+from .scoreboard import align_with_scoreboard, scoreboard_changes
 from .players import attribute_players, rally_winner, reconcile_winners
 from .touches import assign_sides, find_touches, infer_actions, landing_point, set_for_time
 
@@ -87,6 +88,12 @@ def analyse_match(
     court = Court(loads(match.get("court_calibration")))
     set_of = set_for_time(loads(match.get("set_starts"), []))
     info = probe(video_path)
+    # Tramo del partido marcado por el entrenador (lo de fuera no se analiza).
+    t0 = float(match.get("match_start") or 0.0)
+    t1 = match.get("match_end")
+    t1 = float(t1) if t1 else None
+    span = max(((t1 or info.duration or 0.0) - t0), 1.0)
+    roi = loads(match.get("scoreboard_roi"))
 
     # 1) Rallies por movimiento --------------------------------------------
     progress(0.01, "Buscando los rallies (movimiento)…")
@@ -98,14 +105,32 @@ def analyse_match(
 
     def motion_frames():
         last_report = 0.0
-        for t, g in iter_frames(video_path, sample_fps=5, width=motion_w, gray=True):
-            if info.duration and t - last_report > 10:
+        for t, g in iter_frames(video_path, sample_fps=5, start=t0, end=t1, width=motion_w, gray=True):
+            if t - last_report > 10:
                 last_report = t
-                progress(0.01 + 0.24 * min(t / info.duration, 1.0), f"Buscando los rallies… {int(t)} s")
+                progress(0.01 + 0.22 * min((t - t0) / span, 1.0), f"Buscando los rallies… {int(t)} s")
             yield t, g
 
     times, motion = motion_signal(motion_frames(), mask=mask)
     segments = segment_rallies(times, motion)
+    bounds: dict[str, object] = {"start": None, "end": None, "source": None, "changes": []}
+    if not match.get("match_start"):
+        segments, warm_end = trim_warmup(segments)
+        if warm_end is not None:
+            bounds.update(start=round(warm_end, 2), source="calentamiento")
+
+    # 1b) Marcador visible en el vídeo: cada cambio es un punto terminado ------
+    if roi:
+        progress(0.23, "Mirando el marcador…")
+        changes = scoreboard_changes(
+            video_path, roi, start=t0, end=t1, duration=span,
+            progress=lambda f: progress(0.23 + 0.07 * f, "Mirando el marcador…"),
+        )
+        segments, sb_start, sb_end = align_with_scoreboard(segments, changes)
+        bounds["changes"] = changes
+        if sb_start is not None:
+            bounds.update(start=round(sb_start, 2), end=round(sb_end, 2), source="marcador")
+
     pauses = detect_pauses(segments)
     # Si el entrenador no ha marcado dónde empieza cada set, lo deducimos de los descansos largos.
     auto_sets = not loads(match.get("set_starts"), [])
@@ -114,7 +139,7 @@ def analyse_match(
         if starts:
             db.update("matches", match_id, {"set_starts": dumps(starts)})
             set_of = set_for_time(starts)
-    progress(0.25, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
+    progress(0.3, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
 
     # 2-3) Balón, jugadores y acciones en cada rally -------------------------
     detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"], model=cfg["model"])
@@ -132,7 +157,7 @@ def analyse_match(
         for t, frame in iter_frames(video_path, sample_fps=cfg["fps"], start=seg.start, end=seg.end, width=1280):
             frames.append(detector(t, frame))
             frac = done + (t - seg.start)
-            progress(0.25 + 0.7 * min(frac / total, 1.0), f"Rally {k + 1} de {len(segments)}…")
+            progress(0.3 + 0.65 * min(frac / total, 1.0), f"Rally {k + 1} de {len(segments)}…")
         done += seg.duration
 
         track = track_ball(frames)
@@ -203,7 +228,7 @@ def analyse_match(
         pause_data = [
             {"start": round(p.start, 2), "end": round(p.end, 2), "kind": p.kind, "set": set_of(p.end)} for p in pauses
         ]
-        for kind, data in (("motion", motion_data), ("players", presence), ("ball", ball_tracks), ("pauses", pause_data)):
+        for kind, data in (("motion", motion_data), ("players", presence), ("ball", ball_tracks), ("pauses", pause_data), ("bounds", bounds)):
             c.execute(
                 "INSERT INTO tracks (match_id, kind, data) VALUES (?, ?, ?)"
                 " ON CONFLICT(match_id, kind) DO UPDATE SET data = excluded.data",

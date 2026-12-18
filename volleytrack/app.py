@@ -141,6 +141,15 @@ class SetStartsIn(BaseModel):
     starts: list[float] = []
 
 
+class BoundsIn(BaseModel):
+    start: Optional[float] = Field(None, ge=0)  # None = sin marcar
+    end: Optional[float] = Field(None, ge=0)
+
+
+class ScoreboardIn(BaseModel):
+    roi: Optional[list[float]] = Field(None, min_length=4, max_length=4)  # [x0, y0, x1, y1] en 0-1; None lo quita
+
+
 class SubstitutionIn(BaseModel):
     t: float = Field(0, ge=0)
     live: bool = False  # modo En directo: el servidor pone el tiempo
@@ -291,6 +300,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     def match_out(m: dict[str, Any]) -> dict[str, Any]:
         m = dict(m)
         m["court_calibration"] = loads(m.get("court_calibration"))
+        m["scoreboard_roi"] = loads(m.get("scoreboard_roi"))
         m["set_starts"] = loads(m.get("set_starts"), [])
         m["has_video"] = bool(m.get("video_file"))
         m["result"] = loads(m.get("result"), [])
@@ -545,6 +555,29 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
             " serving_first = excluded.serving_first",
             (match_id, set_number, dumps(body.positions), body.serving_first),
         )
+        return get_match(match_id)
+
+    # -- tramo del partido y marcador visible --
+    @app.put("/api/matches/{match_id}/bounds")
+    def set_bounds(match_id: int, body: BoundsIn) -> dict[str, Any]:
+        """Inicio y final del partido en el vídeo: la IA no analiza lo de fuera (calentamiento, etc.)."""
+        match_or_404(match_id)
+        if body.start is not None and body.end is not None and body.end <= body.start:
+            raise HTTPException(400, "El final tiene que ser después del inicio")
+        db.run("UPDATE matches SET match_start = ?, match_end = ? WHERE id = ?", (body.start, body.end, match_id))
+        return get_match(match_id)
+
+    @app.put("/api/matches/{match_id}/scoreboard")
+    def set_scoreboard(match_id: int, body: ScoreboardIn) -> dict[str, Any]:
+        match_or_404(match_id)
+        roi = None
+        if body.roi is not None:
+            x0, y0, x1, y1 = (min(max(v, 0.0), 1.0) for v in body.roi)
+            x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+            if x1 - x0 < 0.01 or y1 - y0 < 0.01:
+                raise HTTPException(400, "El recuadro es demasiado pequeño")
+            roi = dumps([round(v, 4) for v in (x0, y0, x1, y1)])
+        db.run("UPDATE matches SET scoreboard_roi = ? WHERE id = ?", (roi, match_id))
         return get_match(match_id)
 
     # -- cambios de jugadores --
