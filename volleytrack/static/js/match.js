@@ -3,6 +3,7 @@
 import { api, esc, toast, fmtTime, parseCode, playerName, pollJob, SKILLS, GRADES, modal, iaPref, iaToggleHTML, wireIaToggle } from "./util.js";
 import { courtSVG, courtPointFromEvent, homography, applyH, COURT_CORNERS, COURT_LINES, NET_LINE } from "./court.js";
 import { exportButtons, wireExport, resultPill } from "./views.js";
+import { askSubstitution, positionsAt, setAt, subsListHTML, isLibero } from "./subs.js";
 
 // En móvil no se enfoca el cuadro de código para que no salga el teclado.
 const FINE = matchMedia("(pointer: fine)").matches;
@@ -426,6 +427,27 @@ export async function matchView(root, id, initialTab) {
       <span class="score"><i class="swatch" style="background:var(--team-a)"></i> ${s.a} – ${s.b} <i class="swatch" style="background:var(--team-b)"></i></span>`;
   }
 
+  // ---------------------------------------------------------------- cambios
+  async function substitution(t, presetIn = null) {
+    if (!video.paused) video.pause();
+    const res = await askSubstitution({ match: S.match, t, score: scoreAt(t), presetIn });
+    if (res) { S.match = res; await refresh(); }
+    return res;
+  }
+  async function askPrompts() {
+    const pending = [...(S.match.sub_prompts || [])];
+    if (!pending.length) return;
+    sessionStorage.setItem(`vt_subs_${S.id}`, "1");
+    if (!video.paused) video.pause();
+    for (const p of pending) {
+      if (S.disposed) return;
+      const res = await askSubstitution({ match: S.match, t: p.t, setNo: p.set_number, prompt: p, score: scoreAt(p.t) });
+      if (!res) break; // «Luego»
+      S.match = res;
+    }
+    await refresh();
+  }
+
   function renderTagger(side) {
     const sel = S.events.find((e) => e.id === (S.selectedId ?? S.lastCreatedId));
     side.innerHTML = `
@@ -444,6 +466,7 @@ export async function matchView(root, id, initialTab) {
           <button class="btn small ghost" id="point-a" title="Tecla P con el cuadro vacío">Punto nosotros</button>
           <button class="btn small ghost" id="point-b" title="Tecla O con el cuadro vacío">Punto rival</button>
           <button class="btn small ghost" id="new-set">Empieza un set aquí</button>
+          <button class="btn small ghost" id="sub-here" title="Cambio de jugadores en este momento">Cambio</button>
         </div>
       </div>
       <div class="card tight court-card">
@@ -494,6 +517,7 @@ export async function matchView(root, id, initialTab) {
     }));
     side.querySelector("#point-a").addEventListener("click", () => markPoint("A"));
     side.querySelector("#point-b").addEventListener("click", () => markPoint("B"));
+    side.querySelector("#sub-here").addEventListener("click", () => substitution(now()));
     side.querySelector("#new-set").addEventListener("click", async () => {
       const t = now();
       S.match = await api(`/api/matches/${S.id}/set-starts`, { method: "PUT", body: { starts: [...(S.match.set_starts || []), t] } });
@@ -538,6 +562,11 @@ export async function matchView(root, id, initialTab) {
       const pl = playerByNumber(p.number);
       if (!pl) return toast(`El dorsal ${p.number} no está en la plantilla`, "error");
       player_id = pl.id;
+      const onCourt = positionsAt(S.match, setAt(S.match, t), t);
+      if (onCourt && !onCourt.includes(pl.id) && !isLibero(pl)) {
+        // No estaba en pista: seguramente ha entrado. Preguntamos por quién.
+        await substitution(t, pl.id);
+      }
     }
     const ev = await api(`/api/matches/${S.id}/events`, {
       method: "POST",
@@ -647,6 +676,10 @@ export async function matchView(root, id, initialTab) {
         </form>
         <div id="job" class="small">${S.lastJobMsg ? `<p class="callout small">${esc(S.lastJobMsg)}</p>` : ""}</div>`}
       </div>
+      ${(S.match.sub_prompts || []).length ? `<div class="card tight callout">
+        <strong>La IA ha visto ${S.match.sub_prompts.length === 1 ? "un posible cambio" : `${S.match.sub_prompts.length} posibles cambios`} de jugadores.</strong>
+        <p class="small">Dinos quién entra y por quién, y la rotación se actualiza desde ese momento.</p>
+        <button class="btn small" id="ask-subs">Decir quién entra</button></div>` : ""}
       <div class="card tight">
         <div class="row between wrap">
           <h3>Por revisar (${sugg.length})</h3>
@@ -656,6 +689,7 @@ export async function matchView(root, id, initialTab) {
         <div id="sugg-list" class="sugg-list"></div>
       </div>`;
 
+    side.querySelector("#ask-subs")?.addEventListener("click", askPrompts);
     side.querySelector("#go-calib")?.addEventListener("click", (e) => { e.preventDefault(); setTab("ajustes"); startCalibration(); });
     side.querySelector("#go-lineup")?.addEventListener("click", (e) => { e.preventDefault(); setTab("ajustes"); });
     side.querySelector("#analyze")?.addEventListener("submit", async (e) => {
@@ -761,7 +795,9 @@ export async function matchView(root, id, initialTab) {
     if (S.disposed) return;
     S.lastJobMsg = job.message;
     if (job.status === "done") toast(job.message, "info", 8000); else toast(job.message, "error", 10000);
+    S.match = await api(`/api/matches/${S.id}`);
     await refresh();
+    if (job.status === "done") askPrompts();
   }
 
   // ---------------------------------------------------------------- ajustes
@@ -806,6 +842,9 @@ export async function matchView(root, id, initialTab) {
         <p class="small muted">Con ella se calculan las rotaciones (P1 es quien saca).</p>
         <div class="row"><label>Set <select id="lu-set">${Array.from({ length: nSets }, (_, i) => `<option>${i + 1}</option>`).join("")}</select></label></div>
         <div id="lu-form"></div>
+        <h3>Cambios del set</h3>
+        <div id="subs-list"></div>
+        <button class="btn small ghost" id="sub-add" title="Cambio en el momento actual del vídeo">＋ Añadir cambio aquí</button>
       </div>
       <div class="card tight">
         <h3>Inicio de cada set</h3>
@@ -859,8 +898,18 @@ export async function matchView(root, id, initialTab) {
         await refresh();
       });
     };
+    const subsList = (setNo) => {
+      const box = side.querySelector("#subs-list");
+      box.innerHTML = subsListHTML(S.match, setNo);
+      box.querySelectorAll("[data-del-sub]").forEach((b) => b.addEventListener("click", async () => {
+        S.match = await api(`/api/substitutions/${b.dataset.delSub}`, { method: "DELETE" });
+        await refresh();
+      }));
+    };
     lu(1);
-    side.querySelector("#lu-set").addEventListener("change", (e) => lu(Number(e.target.value)));
+    subsList(1);
+    side.querySelector("#lu-set").addEventListener("change", (e) => { lu(Number(e.target.value)); subsList(Number(e.target.value)); });
+    side.querySelector("#sub-add").addEventListener("click", () => substitution(now()));
 
     side.querySelectorAll("[data-bound]").forEach((b) => b.addEventListener("click", async () => {
       const cur = { start: S.match.match_start ?? null, end: S.match.match_end ?? null };
@@ -1008,7 +1057,7 @@ export async function matchView(root, id, initialTab) {
 
   // ---------------------------------------------------------------- teclado global
   function onKey(e) {
-    if (S.tab === "stats") return;
+    if (S.tab === "stats" || document.querySelector(".modal-back")) return; // con una ventana abierta, las teclas son suyas
     const tag = (e.target.tagName || "").toLowerCase();
     const typing = ["input", "textarea", "select"].includes(tag);
     if (e.target.id === "code") {
@@ -1058,6 +1107,8 @@ export async function matchView(root, id, initialTab) {
   updateBadges();
   setTab(S.tab);
   requestAnimationFrame(onResize);
+  // Si la IA dejó cambios por responder, se pregunta una vez al abrir el partido.
+  if ((S.match.sub_prompts || []).length && !sessionStorage.getItem(`vt_subs_${S.id}`)) setTimeout(askPrompts, 600);
 
   return () => {
     S.disposed = true;

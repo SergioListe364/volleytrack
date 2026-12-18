@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS substitutions (
     player_in INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE
 );
 
+-- Posibles cambios que ha visto la IA, para preguntar al entrenador quién entra.
+CREATE TABLE IF NOT EXISTS sub_prompts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    set_number INTEGER NOT NULL DEFAULT 1,
+    t REAL NOT NULL,
+    confidence REAL,
+    status TEXT NOT NULL DEFAULT 'pending'   -- pending | answered | dismissed
+);
+
 CREATE TABLE IF NOT EXISTS rallies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
