@@ -33,6 +33,16 @@ def valid_url(url: str) -> bool:
     return u.scheme in ("http", "https") and bool(u.netloc)
 
 
+def _deno() -> str | None:
+    """YouTube necesita un motor de JavaScript para algunos formatos; el paquete ``deno`` lo trae."""
+    try:
+        from deno import find_deno_bin
+
+        return str(find_deno_bin())
+    except Exception:
+        return None
+
+
 def _run(url: str, template: str, progress: Callable[[float, str], None]) -> tuple[Path | None, str]:
     cmd = [
         sys.executable, "-m", "yt_dlp",
@@ -45,6 +55,9 @@ def _run(url: str, template: str, progress: Callable[[float, str], None]) -> tup
     ff = ffmpeg_exe()
     if ff:
         cmd += ["--ffmpeg-location", ff]
+    deno = _deno()
+    if deno:
+        cmd += ["--js-runtimes", f"deno:{deno}"]
     cmd.append(url)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace")
