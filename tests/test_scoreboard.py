@@ -1,0 +1,79 @@
+import numpy as np
+import pytest
+
+from volleytrack.ai.rallies import Segment, trim_warmup
+from volleytrack.ai.scoreboard import align_with_scoreboard, detect_changes
+
+from .synthetic import MATCH_RALLIES, SCOREBOARD_ROI, WARMUP, make_match_video
+
+
+def img(v):
+    a = np.zeros((48, 96), np.uint8)
+    a[10:30, 10 + v * 5:20 + v * 5] = 255
+    return a
+
+
+def test_detect_changes_ignores_people_passing():
+    seq = [(0, img(0)), (0.5, img(0)), (1, img(1)), (1.5, img(1)), (2, img(1)),
+           (5, img(9)), (5.5, img(9)), (6, img(1)), (6.5, img(1)),  # alguien tapa y se va
+           (10, img(2)), (10.5, img(2))]
+    assert detect_changes(seq) == [1, 10]
+
+
+def test_trim_warmup():
+    segs = [Segment(0, 70, 0.5), Segment(80, 90, 0.8), Segment(100, 108, 0.8), Segment(120, 130, 0.8),
+            Segment(140, 150, 0.8), Segment(160, 220, 0.5)]
+    kept, start = trim_warmup(segs)
+    assert start == 70 and kept[0].start == 80 and len(kept) == 5
+
+
+def test_align_with_scoreboard_adds_missed_and_drops_outside():
+    segs = [Segment(10, 20, 0.6), Segment(40, 45, 0.6), Segment(200, 210, 0.6)]
+    out, start, end = align_with_scoreboard(segs, [22, 100])
+    # nada termina justo antes del cambio de los 100 s: se crea el rally que la IA no vio
+    assert [(s.start, s.end) for s in out] == [(10, 20), (40, 45), (90, 100)]
+    assert out[1].confidence < 0.5  # sin cambio de marcador detrás: poco fiable
+    assert start == 10 and end == 102  # el de los 200 s queda fuera del partido
+
+
+def test_pipeline_skips_warmup_and_uses_scoreboard(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from volleytrack.app import create_app
+
+    from .synthetic import CORNERS
+
+    video = make_match_video(tmp_path / "partido.mp4")
+    app = create_app(tmp_path / "datos")
+    with TestClient(app) as c:
+        team = c.post("/api/teams", json={"name": "Club", "color": "#257de0"}).json()
+        mid = c.post("/api/matches", json={"team_id": team["id"], "opponent": "Rival"}).json()["id"]
+        c.post(f"/api/matches/{mid}/video-path", json={"path": str(video)})
+        c.put(f"/api/matches/{mid}/calibration", json={"corners": CORNERS})
+
+        def run():
+            job = c.post(f"/api/matches/{mid}/analyze", json={"quality": "rapida", "use_yolo": False}).json()["job_id"]
+            assert app.state.jobs.wait(job, timeout=300)["status"] == "done"
+            return c.get(f"/api/matches/{mid}/rallies").json(), c.get(f"/api/matches/{mid}/tracks/bounds").json()
+
+        # sin marcador: el calentamiento se descarta solo
+        rallies, bounds = run()
+        assert bounds["source"] == "calentamiento" and bounds["start"] >= WARMUP[1] - 5
+        assert all(r["start_t"] > WARMUP[1] - 5 for r in rallies)
+        assert len(rallies) == len(MATCH_RALLIES)
+
+        # con el marcador: un cambio por punto (la persona que pasa por delante no cuenta)
+        assert c.put(f"/api/matches/{mid}/scoreboard", json={"roi": SCOREBOARD_ROI}).json()["scoreboard_roi"]
+        rallies, bounds = run()
+        assert bounds["source"] == "marcador"
+        assert bounds["changes"] == pytest.approx([b + 2 for _, b in MATCH_RALLIES], abs=1.0)
+        assert len(rallies) == len(MATCH_RALLIES)
+        for r, (a, b) in zip(rallies, MATCH_RALLIES):
+            assert abs(r["start_t"] - a) < 3 and abs(r["end_t"] - b) < 3.5
+
+        # inicio y final marcados a mano
+        assert c.put(f"/api/matches/{mid}/bounds", json={"start": 100, "end": 50}).status_code == 400
+        m = c.put(f"/api/matches/{mid}/bounds", json={"start": 100, "end": 165}).json()
+        assert m["match_start"] == 100
+        rallies, _ = run()
+        assert all(r["start_t"] >= 99 for r in rallies) and len(rallies) == 3

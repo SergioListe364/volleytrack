@@ -1,0 +1,239 @@
+"""Análisis automático completo de un partido.
+
+Pasos:
+
+1. Señal de movimiento de todo el vídeo → rallies sugeridos.
+2. Dentro de cada rally, detección de balón y jugadores → trayectoria.
+3. Trayectoria → toques → acciones sugeridas (equipo, fundamento, zona y,
+   en la última, punto o error).
+4. Posiciones de los jugadores en el campo → mapas de presencia.
+
+Los resultados se guardan como sugerencias (``status = 'suggested'``) para
+que el entrenador las revise. Volver a lanzar el análisis sustituye las
+sugerencias anteriores, nunca lo que ya se ha confirmado.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from ..db import Database, dumps, loads
+from .geometry import Court
+from .rallies import detect_pauses, motion_signal, segment_rallies, trim_warmup
+from .scoreboard import align_with_scoreboard, scoreboard_changes
+from .players import attribute_players, rally_winner, reconcile_winners
+from .touches import assign_sides, find_touches, infer_actions, landing_point, set_for_time
+
+Progress = Callable[[float, str], None]
+
+QUALITY = {
+    # fps de muestreo para el balón y tamaño de imagen para YOLO
+    # «precisa» usa un modelo YOLO mayor (11s), que ve mejor el balón pequeño y lejano.
+    "rapida": {"fps": 8, "imgsz": 640, "model": None},
+    "normal": {"fps": 12, "imgsz": 960, "model": None},
+    "precisa": {"fps": 20, "imgsz": 1280, "model": "yolo11s.pt"},
+}
+
+
+@dataclass
+class AnalysisResult:
+    rallies: int
+    events: int
+    detector: str
+    seconds: float
+    players: int = 0
+
+
+def court_mask(court: Court, shape: tuple[int, int], margin: float = 0.12) -> np.ndarray | None:
+    """Máscara de la zona del campo (ampliada) en la imagen reducida."""
+    if not court.calibrated:
+        return None
+    import cv2
+
+    h, w = shape
+    corners = []
+    for u, v in [(-margin, -margin), (1 + margin, -margin), (1 + margin, 1 + margin), (-margin, 1 + margin)]:
+        p = court.to_image(u, v)
+        corners.append([p[0] * w, p[1] * h])
+    poly = np.array(corners, dtype=np.int32)
+    mask = np.zeros((h, w), dtype=np.uint8)
+    cv2.fillPoly(mask, [poly], 1)
+    # Ampliamos hacia arriba para incluir a los jugadores (de pie) y el balón.
+    kernel = np.ones((max(3, h // 6), 3), np.uint8)
+    mask = cv2.dilate(mask, kernel, anchor=(1, kernel.shape[0] - 1))
+    return mask.astype(bool)
+
+
+def analyse_match(
+    db: Database,
+    match_id: int,
+    video_path: str | Path,
+    *,
+    quality: str = "normal",
+    use_yolo: bool = True,
+    progress: Progress = lambda p, m: None,
+) -> AnalysisResult:
+    from .detection import FrameDetections, make_detector, track_ball
+    from .video import iter_frames, probe
+
+    t_start = time.time()
+    cfg = QUALITY.get(quality, QUALITY["normal"])
+    match = db.one("SELECT * FROM matches WHERE id = ?", (match_id,))
+    if not match:
+        raise ValueError("Partido no encontrado")
+    court = Court(loads(match.get("court_calibration")))
+    set_of = set_for_time(loads(match.get("set_starts"), []))
+    info = probe(video_path)
+    # Tramo del partido marcado por el entrenador (lo de fuera no se analiza).
+    t0 = float(match.get("match_start") or 0.0)
+    t1 = match.get("match_end")
+    t1 = float(t1) if t1 else None
+    span = max(((t1 or info.duration or 0.0) - t0), 1.0)
+    roi = loads(match.get("scoreboard_roi"))
+
+    # 1) Rallies por movimiento --------------------------------------------
+    progress(0.01, "Buscando los rallies (movimiento)…")
+    motion_w = 320
+    mask = None
+    first = next(iter_frames(video_path, sample_fps=1, width=motion_w, gray=True), None)
+    if first is not None:
+        mask = court_mask(court, first[1].shape[:2])
+
+    def motion_frames():
+        last_report = 0.0
+        for t, g in iter_frames(video_path, sample_fps=5, start=t0, end=t1, width=motion_w, gray=True):
+            if t - last_report > 10:
+                last_report = t
+                progress(0.01 + 0.22 * min((t - t0) / span, 1.0), f"Buscando los rallies… {int(t)} s")
+            yield t, g
+
+    times, motion = motion_signal(motion_frames(), mask=mask)
+    segments = segment_rallies(times, motion)
+    bounds: dict[str, object] = {"start": None, "end": None, "source": None, "changes": []}
+    if not match.get("match_start"):
+        segments, warm_end = trim_warmup(segments)
+        if warm_end is not None:
+            bounds.update(start=round(warm_end, 2), source="calentamiento")
+
+    # 1b) Marcador visible en el vídeo: cada cambio es un punto terminado ------
+    if roi:
+        progress(0.23, "Mirando el marcador…")
+        changes = scoreboard_changes(
+            video_path, roi, start=t0, end=t1, duration=span,
+            progress=lambda f: progress(0.23 + 0.07 * f, "Mirando el marcador…"),
+        )
+        segments, sb_start, sb_end = align_with_scoreboard(segments, changes)
+        bounds["changes"] = changes
+        if sb_start is not None:
+            bounds.update(start=round(sb_start, 2), end=round(sb_end, 2), source="marcador")
+
+    pauses = detect_pauses(segments)
+    # Si el entrenador no ha marcado dónde empieza cada set, lo deducimos de los descansos largos.
+    auto_sets = not loads(match.get("set_starts"), [])
+    if auto_sets:
+        starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
+        if starts:
+            db.update("matches", match_id, {"set_starts": dumps(starts)})
+            set_of = set_for_time(starts)
+    progress(0.3, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
+
+    # 2-3) Balón, jugadores y acciones en cada rally -------------------------
+    detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"], model=cfg["model"])
+    rally_rows = []
+    event_rows = []
+    rally_acts: list[tuple[int, list[dict]]] = []
+    presence: dict[str, list[list[float]]] = {"A": [], "B": []}
+    ball_tracks = []
+    total = sum(s.duration for s in segments) or 1.0
+    done = 0.0
+    for k, seg in enumerate(segments):
+        frames: list[FrameDetections] = []
+        if hasattr(detector, "reset"):
+            detector.reset()  # el modelo de fondo empieza de cero en cada rally
+        for t, frame in iter_frames(video_path, sample_fps=cfg["fps"], start=seg.start, end=seg.end, width=1280):
+            frames.append(detector(t, frame))
+            frac = done + (t - seg.start)
+            progress(0.3 + 0.65 * min(frac / total, 1.0), f"Rally {k + 1} de {len(segments)}…")
+        done += seg.duration
+
+        track = track_ball(frames)
+        touches = find_touches(track)
+        touches = assign_sides(touches, frames, court)
+        land = landing_point(track, court)
+        acts = infer_actions(touches, land, rally_start=seg.start)
+
+        set_no = set_of(seg.start)
+        rally_acts.append((set_no, acts))
+        rally_rows.append(
+            {
+                "match_id": match_id,
+                "set_number": set_no,
+                "start_t": round(seg.start, 2),
+                "end_t": round(seg.end, 2),
+                "serving_team": acts[0]["team"] if acts else None,
+                "source": "ai",
+                "status": "suggested",
+                "confidence": seg.confidence,
+            }
+        )
+        ball_tracks.append([[round(p.t, 2), round(p.x, 4), round(p.y, 4)] for p in track if not p.interpolated])
+
+        if court.calibrated:
+            for fd in frames[:: max(1, cfg["fps"] // 2)]:
+                for person in fd.people:
+                    c = court.to_court(*person.feet)
+                    if c and Court.inside(c[0], c[1], margin=0.15):
+                        presence["B" if c[1] < 0.5 else "A"].append([round(c[0], 3), round(c[1], 3)])
+
+    # 4) Jugadores de cada acción, a partir de la alineación ----------------
+    lineups = {
+        lu["set_number"]: {**lu, "positions": loads(lu["positions"], [])}
+        for lu in db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
+    }
+    players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
+    reconcile_winners(rally_acts)
+    subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
+    n_players = attribute_players(rally_acts, lineups, players, subs)
+    for (set_no, acts), row in zip(rally_acts, rally_rows):
+        row["winner"] = rally_winner(acts)
+        for a in acts:
+            a.pop("winner_hint", None)
+            event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
+
+    # 5) Guardar ----------------------------------------------------------
+    progress(0.96, "Guardando sugerencias…")
+    with db.tx() as c:
+        c.execute("DELETE FROM events WHERE match_id = ? AND source = 'ai' AND status = 'suggested'", (match_id,))
+        c.execute("DELETE FROM rallies WHERE match_id = ? AND source = 'ai' AND status = 'suggested'", (match_id,))
+        for r in rally_rows:
+            c.execute(
+                "INSERT INTO rallies (match_id, set_number, start_t, end_t, serving_team, winner, source, status, confidence)"
+                " VALUES (:match_id, :set_number, :start_t, :end_t, :serving_team, :winner, :source, :status, :confidence)",
+                r,
+            )
+        for e in event_rows:
+            c.execute(
+                "INSERT INTO events (match_id, set_number, t, team, player_id, skill, grade, x0, y0, x1, y1, source, status, confidence)"
+                " VALUES (:match_id, :set_number, :t, :team, :player_id, :skill, :grade, :x0, :y0, :x1, :y1, :source, :status, :confidence)",
+                {"player_id": None, **e},
+            )
+        motion_data = {
+            "t": [round(float(x), 2) for x in times[::2]],
+            "v": [round(float(x), 4) for x in motion[::2]],
+        }
+        pause_data = [
+            {"start": round(p.start, 2), "end": round(p.end, 2), "kind": p.kind, "set": set_of(p.end)} for p in pauses
+        ]
+        for kind, data in (("motion", motion_data), ("players", presence), ("ball", ball_tracks), ("pauses", pause_data), ("bounds", bounds)):
+            c.execute(
+                "INSERT INTO tracks (match_id, kind, data) VALUES (?, ?, ?)"
+                " ON CONFLICT(match_id, kind) DO UPDATE SET data = excluded.data",
+                (match_id, kind, dumps(data)),
+            )
+    extra = f", {n_players} con jugador" if n_players else " (pon la alineación para que asigne jugadores)"
+    progress(1.0, f"Listo: {len(rally_rows)} rallies y {len(event_rows)} acciones{extra}")
+    return AnalysisResult(len(rally_rows), len(event_rows), getattr(detector, "name", "?"), time.time() - t_start, n_players)
