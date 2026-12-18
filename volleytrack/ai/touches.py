@@ -117,15 +117,42 @@ def assign_sides(
     return touches
 
 
+def missed_serve(touches: list[Touch], rally_start: float | None) -> Touch | None:
+    """Si el primer toque visto no lo da alguien en la línea de fondo, la IA se perdió el saque.
+
+    El sacador está detrás de su línea de fondo (``y`` cerca de 0 o de 1 en el
+    campo). Si el primer toque es de un jugador en pleno campo, eso ya es la
+    recepción: el saque lo hizo el otro equipo, justo antes.
+    """
+    if not touches:
+        return None
+    first = touches[0]
+    if first.court is None or first.side is None:
+        return None
+    y = first.court[1]
+    if y < 0.1 or y > 0.9:
+        return None  # está en el fondo: puede ser el sacador
+    server = "B" if first.side == "A" else "A"
+    t = first.t - 1.2
+    if rally_start is not None:
+        t = max(t, rally_start)
+    return Touch(t=round(t, 2), x=first.x, y=first.y, side=server, court=(0.5, 0.02 if server == "B" else 0.98), strength=0.3)
+
+
 def infer_actions(
     touches: list[Touch],
     landing: tuple[float, float] | None = None,
     *,
     default_team: str = "A",
+    rally_start: float | None = None,
 ) -> list[dict]:
     """Convierte la secuencia de toques en acciones con fundamento y equipo."""
     if not touches:
         return []
+    serve = missed_serve(touches, rally_start)
+    inferred_serve = serve is not None
+    if serve is not None:
+        touches = [serve, *touches]
     acts: list[dict] = []
     # Rellena lados desconocidos: se mantiene el anterior.
     side = touches[0].side or default_team
@@ -143,7 +170,7 @@ def infer_actions(
         if i == 0:
             skill = "S"
             possession_count = 0
-            conf = 0.7 if tc.side else 0.35
+            conf = 0.4 if inferred_serve else 0.7 if tc.side else 0.35
         elif sd != prev_side:
             possession_count = 1
             near_net = tc.court is not None and abs(tc.court[1] - 0.5) < 0.12

@@ -70,12 +70,18 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
      también dice qué jugador hace cada acción.
 4. **Etiquetar**: reproduce y escribe códigos (ver abajo). Marca el inicio de cada set con «Empieza un set aquí».
    Haz clic en el campo pequeño para indicar dónde cae el balón (para los mapas de calor).
-5. **Sugerencias IA**: pulsa *Analizar vídeo* y espera (de 20 a 90 min por partido sin tarjeta gráfica). La IA
-   encuentra los rallies, los toques, el fundamento de cada uno, quién gana el punto y, con la alineación puesta,
-   el jugador: saca quien está en P1, coloca el colocador en pista y el resto se asigna por la zona del campo.
+5. **Sugerencias IA**: pulsa *Analizar vídeo* y espera (de 20 a 90 min por partido sin tarjeta gráfica). La IA:
+   - encuentra los rallies y, si no los has marcado, **dónde empieza cada set** (por los descansos largos);
+   - sigue el balón, detecta los toques y deduce el fundamento de cada uno (saque, recepción, colocación,
+     ataque, bloqueo, defensa); si no vio el saque, lo añade;
+   - decide **quién gana cada punto** por el bote del balón y por quién saca en el rally siguiente;
+   - con la alineación (y los cambios) dice **qué jugador** hace cada acción: saca quien está en P1, coloca el
+     colocador en pista y el resto se asigna por la zona del campo;
+   - guarda las pausas largas dentro de un set (posibles cambios o tiempos muertos).
+
    **Las estadísticas salen solas** con todo eso. Revisar es opcional y afina los números: `↑`/`↓` para moverte,
    `Intro` para aceptar, `Supr` para descartar. En Estadísticas, el interruptor *Contar lo que propone la IA sin
-   revisar* permite ver solo lo revisado.
+   revisar* permite ver solo lo revisado. La calidad *Precisa* usa un modelo mayor que ve mejor el balón (más lenta).
 6. **Estadísticas**: consulta, pulsa números para ver las jugadas y exporta el informe.
 
 ### Códigos de etiquetado
