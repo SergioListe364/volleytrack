@@ -2,6 +2,7 @@
 // Se toca dorsal → fundamento → valoración. Las acciones que acaban el punto
 // (#/= en saque, ataque o bloqueo, o cualquier error) suman el punto solas.
 import { api, esc, toast, fmtTime, SKILLS, GRADES } from "./util.js";
+import { askSubstitution, positionsAt, isLibero } from "./subs.js";
 
 const SKILL_ORDER = ["S", "R", "E", "A", "B", "D", "F"];
 const GRADE_ORDER = ["#", "+", "!", "-", "/", "="];
@@ -105,6 +106,7 @@ export async function liveView(root, id) {
     </div>
     ${started ? `<div class="live-actions">
       <button class="btn ghost" id="undo">↶ Deshacer</button>
+      <button class="btn ghost" id="sub">Cambio</button>
       <button class="btn ghost" id="next-set">Siguiente set</button>
     </div>` : ""}`;
     wire();
@@ -138,7 +140,23 @@ export async function liveView(root, id) {
       await refresh();
     })));
     root.querySelectorAll("[data-team]").forEach((b) => b.addEventListener("click", () => { S.team = b.dataset.team; S.player = null; render(); }));
-    root.querySelectorAll("[data-player]").forEach((b) => b.addEventListener("click", () => { S.player = Number(b.dataset.player); render(); }));
+    root.querySelectorAll("[data-player]").forEach((b) => b.addEventListener("click", async () => {
+      S.player = Number(b.dataset.player);
+      // Si no estaba en pista, ha entrado: preguntamos por quién.
+      const t = elapsed() || 0, s = state();
+      const onCourt = positionsAt(S.match, s.set, t);
+      const pl = players().find((p) => p.id === S.player);
+      if (onCourt && !onCourt.includes(S.player) && !isLibero(pl)) {
+        const res = await askSubstitution({ match: S.match, t, setNo: s.set, score: s, presetIn: S.player });
+        if (res) S.match = res;
+      }
+      render();
+    }));
+    root.querySelector("#sub")?.addEventListener("click", async () => {
+      const s = state();
+      const res = await askSubstitution({ match: S.match, t: elapsed() || 0, setNo: s.set, score: s });
+      if (res) { S.match = res; render(); }
+    });
     root.querySelectorAll("[data-skill]").forEach((b) => b.addEventListener("click", () => { S.skill = b.dataset.skill; render(); }));
     root.querySelectorAll("[data-grade]").forEach((b) => b.addEventListener("click", () => guarded(async () => {
       const grade = b.dataset.grade;

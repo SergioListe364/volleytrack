@@ -76,7 +76,15 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
    **Las estadísticas salen solas** con todo eso. Revisar es opcional y afina los números: `↑`/`↓` para moverte,
    `Intro` para aceptar, `Supr` para descartar. En Estadísticas, el interruptor *Contar lo que propone la IA sin
    revisar* permite ver solo lo revisado.
-6. **Estadísticas**: consulta, pulsa números para ver las jugadas y exporta el informe.
+6. **Cambios de jugadores**: al analizar, la IA busca en cada parada entre rallies a dos personas juntas en la
+   zona de cambios (junto a nuestra banda, entre la red y la línea de 3 m) con el resto del equipo en el campo.
+   Si lo ve, la app te pregunta **quién entra y por quién** (con el vídeo de ese momento) y actualiza la
+   alineación desde ahí: el que entra ocupa el sitio del que sale, así que la rotación sigue y los saques y demás
+   acciones pasan al jugador correcto. Si no fue un cambio, pulsa *No hubo cambio*. Sin la IA completa (YOLO)
+   pregunta en las pausas largas de cada set. También puedes apuntar un cambio con el botón **Cambio** en
+   Etiquetar y En directo, y si apuntas un dorsal que no está en pista te pregunta por quién ha entrado.
+   Los cambios de cada set se ven y se borran en *Ajustes del partido*.
+7. **Estadísticas**: consulta, pulsa números para ver las jugadas y exporta el informe.
 
 ### Códigos de etiquetado
 

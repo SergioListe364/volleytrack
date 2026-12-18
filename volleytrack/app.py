@@ -18,7 +18,8 @@ from .clips import ffmpeg_exe, make_clip, merge_windows, transcode
 from .db import Database, data_dir, dumps, loads
 from .jobs import JobRunner
 from .publish import pages_url, publish
-from .stats import GRADES, SKILLS, analyse
+from .ai.substitutions import reattribute
+from .stats import GRADES, SKILLS, analyse, positions_at
 
 STATIC = Path(__file__).parent / "static"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
@@ -147,6 +148,7 @@ class SubstitutionIn(BaseModel):
     set_number: Optional[int] = Field(None, ge=1, le=5)
     player_out: int
     player_in: int
+    prompt_id: Optional[int] = None  # aviso de la IA al que responde
 
 
 class LineupIn(BaseModel):
@@ -431,6 +433,9 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         lus = db.all("SELECT * FROM lineups WHERE match_id = ? ORDER BY set_number", (match_id,))
         m["lineups"] = [{**lu, "positions": loads(lu["positions"])} for lu in lus]
         m["substitutions"] = db.all("SELECT * FROM substitutions WHERE match_id = ? ORDER BY t, id", (match_id,))
+        m["sub_prompts"] = db.all(
+            "SELECT * FROM sub_prompts WHERE match_id = ? AND status = 'pending' ORDER BY t", (match_id,)
+        )
         return m
 
     @app.put("/api/matches/{match_id}")
@@ -558,16 +563,41 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
             raise HTTPException(400, "Los dos jugadores tienen que ser de la plantilla")
         t = live_now(m) if body.live else body.t
         set_number = body.set_number or set_for(m, t)
-        db.insert("substitutions", {"match_id": match_id, "set_number": set_number, "t": round(t, 2),
-                                    "player_out": body.player_out, "player_in": body.player_in})
+        lu = db.one("SELECT positions FROM lineups WHERE match_id = ? AND set_number = ?", (match_id, set_number))
+        if lu:
+            subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
+            on_court = positions_at(loads(lu["positions"], []), subs, set_number, t)
+            if body.player_out not in on_court:
+                raise HTTPException(400, "El jugador que sale no está en pista en ese momento")
+            if body.player_in in on_court:
+                raise HTTPException(400, "El jugador que entra ya está en pista")
+        with db.tx() as c:
+            c.execute(
+                "INSERT INTO substitutions (match_id, set_number, t, player_out, player_in) VALUES (?, ?, ?, ?, ?)",
+                (match_id, set_number, round(t, 2), body.player_out, body.player_in),
+            )
+            if body.prompt_id:
+                c.execute("UPDATE sub_prompts SET status = 'answered' WHERE id = ? AND match_id = ?",
+                          (body.prompt_id, match_id))
+        reattribute(db, match_id, set_number, t)
         return get_match(match_id)
 
     @app.delete("/api/substitutions/{sub_id}")
     def delete_substitution(sub_id: int) -> dict[str, Any]:
-        row = db.one("SELECT match_id FROM substitutions WHERE id = ?", (sub_id,))
+        row = db.one("SELECT * FROM substitutions WHERE id = ?", (sub_id,))
         if not row:
             raise HTTPException(404, "Cambio no encontrado")
         db.run("DELETE FROM substitutions WHERE id = ?", (sub_id,))
+        reattribute(db, row["match_id"], row["set_number"], row["t"])
+        return get_match(row["match_id"])
+
+    @app.post("/api/sub-prompts/{prompt_id}/dismiss")
+    def dismiss_sub_prompt(prompt_id: int) -> dict[str, Any]:
+        """«No hubo cambio»: no se vuelve a preguntar por ese momento."""
+        row = db.one("SELECT match_id FROM sub_prompts WHERE id = ?", (prompt_id,))
+        if not row:
+            raise HTTPException(404, "Aviso no encontrado")
+        db.run("UPDATE sub_prompts SET status = 'dismissed' WHERE id = ?", (prompt_id,))
         return get_match(row["match_id"])
 
     # -- acciones --
@@ -785,12 +815,20 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         def task(progress):
             from .ai.pipeline import analyse_match
 
-            res = analyse_match(db, match_id, path, quality=body.quality, use_yolo=body.use_yolo, progress=progress)
-            mins = int(res.seconds // 60)
+            from .ai.substitutions import find_candidates, save_candidates
+
+            t0 = time.time()
+            res = analyse_match(db, match_id, path, quality=body.quality, use_yolo=body.use_yolo,
+                                progress=lambda p, msg: progress(p * 0.92, msg))
+            found = find_candidates(db, match_id, path, use_yolo=body.use_yolo,
+                                    progress=lambda p, msg: progress(0.92 + 0.08 * p, msg))
+            n_subs = save_candidates(db, match_id, found)
+            secs = time.time() - t0
+            subs_msg = f" Ha visto {n_subs} posible{'s' if n_subs != 1 else ''} cambio{'s' if n_subs != 1 else ''}: dinos quién entra." if n_subs else ""
             return (
-                f"Listo en {mins} min {int(res.seconds % 60)} s: {res.rallies} rallies y {res.events} acciones"
+                f"Listo en {int(secs // 60)} min {int(secs % 60)} s: {res.rallies} rallies y {res.events} acciones"
                 f"{f', {res.players} con jugador' if res.players else ''} (detector: {res.detector}). "
-                "Ya cuentan en Estadísticas; revisarlas aquí es opcional y afina los números."
+                f"Ya cuentan en Estadísticas; revisarlas aquí es opcional y afina los números.{subs_msg}"
             )
 
         return {"job_id": jobs.submit(match_id, "analyze", task)}
