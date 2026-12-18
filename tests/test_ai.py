@@ -100,3 +100,12 @@ def test_infer_actions_kill_and_block():
 def test_set_for_time():
     f = set_for_time([100, 200])
     assert [f(5), f(100), f(150), f(250)] == [1, 2, 2, 3]
+
+
+def test_infer_actions_adds_missed_serve():
+    # la IA no vio el saque: el primer toque es una recepción de B en pleno campo
+    touches = [T(5.0, "B", 0.3), T(6.0, "B", 0.4), T(7.0, "B", 0.45)]
+    acts = infer_actions(touches, rally_start=3.0)
+    assert [a["skill"] for a in acts] == ["S", "R", "E", "A"]
+    assert acts[0]["team"] == "A" and acts[0]["t"] == 3.8
+    assert acts[0]["confidence"] < 0.5

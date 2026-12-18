@@ -31,9 +31,10 @@ Progress = Callable[[float, str], None]
 
 QUALITY = {
     # fps de muestreo para el balón y tamaño de imagen para YOLO
-    "rapida": {"fps": 8, "imgsz": 640},
-    "normal": {"fps": 12, "imgsz": 960},
-    "precisa": {"fps": 20, "imgsz": 1280},
+    # «precisa» usa un modelo YOLO mayor (11s), que ve mejor el balón pequeño y lejano.
+    "rapida": {"fps": 8, "imgsz": 640, "model": None},
+    "normal": {"fps": 12, "imgsz": 960, "model": None},
+    "precisa": {"fps": 20, "imgsz": 1280, "model": "yolo11s.pt"},
 }
 
 
@@ -116,7 +117,7 @@ def analyse_match(
     progress(0.25, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
 
     # 2-3) Balón, jugadores y acciones en cada rally -------------------------
-    detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"])
+    detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"], model=cfg["model"])
     rally_rows = []
     event_rows = []
     rally_acts: list[tuple[int, list[dict]]] = []
@@ -138,7 +139,7 @@ def analyse_match(
         touches = find_touches(track)
         touches = assign_sides(touches, frames, court)
         land = landing_point(track, court)
-        acts = infer_actions(touches, land)
+        acts = infer_actions(touches, land, rally_start=seg.start)
 
         set_no = set_of(seg.start)
         rally_acts.append((set_no, acts))

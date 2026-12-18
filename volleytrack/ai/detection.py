@@ -135,8 +135,8 @@ class HybridDetector:
 
     name = "yolo+movimiento"
 
-    def __init__(self, imgsz: int = 960):
-        self.yolo = YoloDetector(imgsz=imgsz)
+    def __init__(self, imgsz: int = 960, model: str | None = None):
+        self.yolo = YoloDetector(model=model, imgsz=imgsz)
         self.motion = MotionBallDetector()
 
     def reset(self) -> None:
@@ -153,9 +153,14 @@ class HybridDetector:
         return out
 
 
-def make_detector(prefer_yolo: bool = True, imgsz: int = 960) -> Any:
+def make_detector(prefer_yolo: bool = True, imgsz: int = 960, model: str | None = None) -> Any:
     if prefer_yolo and yolo_available():
-        return HybridDetector(imgsz=imgsz)
+        try:
+            return HybridDetector(imgsz=imgsz, model=model)
+        except Exception:  # sin conexión para bajar un modelo más grande: el pequeño viene siempre
+            if model:
+                return HybridDetector(imgsz=imgsz)
+            raise
     return MotionBallDetector()
 
 
