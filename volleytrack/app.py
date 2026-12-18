@@ -150,6 +150,10 @@ class VideoPathIn(BaseModel):
     path: str
 
 
+class VideoUrlIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
 class AnalyzeIn(BaseModel):
     quality: Literal["rapida", "normal", "precisa"] = "normal"
     use_yolo: bool = True
@@ -457,6 +461,24 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         if p.suffix.lower() not in VIDEO_EXT:
             raise HTTPException(400, "Ese archivo no parece un vídeo")
         return match_out(attach_video_meta(match_id, p, str(p.resolve())))
+
+    @app.post("/api/matches/{match_id}/video-url")
+    def download_video_url(match_id: int, body: VideoUrlIn) -> dict[str, Any]:
+        """Descarga el vídeo de un enlace (YouTube u otra web) en segundo plano."""
+        from .download import download_video, valid_url
+
+        match_or_404(match_id)
+        url = body.url.strip()
+        if not valid_url(url):
+            raise HTTPException(400, "Pega un enlace que empiece por https://")
+        stem = f"partido-{match_id}-{int(time.time())}"
+
+        def task(progress):
+            path = download_video(url, base / "videos", stem, progress)
+            attach_video_meta(match_id, path, f"videos/{path.name}")
+            return "Vídeo descargado"
+
+        return {"job_id": jobs.submit(match_id, "download", task)}
 
     @app.get("/api/matches/{match_id}/video")
     def stream_video(match_id: int) -> FileResponse:

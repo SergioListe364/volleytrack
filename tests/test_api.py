@@ -177,3 +177,39 @@ def test_live_mode(client):
     client.post(f"/api/matches/{mid}/live/point", json={"winner": "B"})
     st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
     assert [(s["set"], s["score_a"], s["score_b"]) for s in st["sets"]] == [(1, 1, 0), (2, 0, 1)]
+
+
+def test_video_from_link(client, tmp_path, monkeypatch):
+    """Descarga desde un enlace con yt-dlp (aquí un servidor local en vez de YouTube)."""
+    import functools
+    import http.server
+    import threading
+
+    import volleytrack.download as dl
+
+    monkeypatch.setattr(dl, "update_ytdlp", lambda: False)  # sin red en las pruebas
+    served = tmp_path / "web"
+    served.mkdir()
+    make_video(served / "partido.mp4")
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(served))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        team, ids, match = setup_match(client)
+        mid = match["id"]
+        assert client.post(f"/api/matches/{mid}/video-url", json={"url": "no es un enlace"}).status_code == 400
+
+        url = f"http://127.0.0.1:{srv.server_port}/partido.mp4"
+        job_id = client.post(f"/api/matches/{mid}/video-url", json={"url": url}).json()["job_id"]
+        job = client.app_state.jobs.wait(job_id, timeout=120)
+        assert job["status"] == "done", job["message"]
+        m = client.get(f"/api/matches/{mid}").json()
+        assert m["has_video"] and m["video_file"].startswith("videos/partido-")
+        assert m["video_duration"] == pytest.approx(56, abs=0.5)
+        assert client.get(f"/api/matches/{mid}/video").status_code == 200
+
+        bad = client.post(f"/api/matches/{mid}/video-url", json={"url": url + "-no-existe"}).json()["job_id"]
+        job = client.app_state.jobs.wait(bad, timeout=120)
+        assert job["status"] == "error" and "No se pudo descargar" in job["message"]
+    finally:
+        srv.shutdown()

@@ -147,13 +147,43 @@ export async function matchView(root, id, initialTab) {
     return `<div class="upload">
       <h2>Carga el vídeo del partido</h2>
       <p class="muted">Desde la grada o detrás del campo, con la cámara lo más quieta posible.</p>
-      <label class="btn">Elegir archivo de vídeo<input type="file" accept="video/*" id="file" hidden></label>
+      <form id="url-form" class="row url-form"><input name="url" type="url" required placeholder="Pega el enlace de YouTube" class="grow" aria-label="Enlace del vídeo"><button class="btn">Descargar</button></form>
+      <p class="muted small" id="url-status" hidden></p>
+      <div class="or"><span>o</span></div>
+      <label class="btn ghost">Elegir archivo de vídeo<input type="file" accept="video/*" id="file" hidden></label>
       <div class="progress" hidden><i></i></div>
       <p class="muted small">El vídeo se copia a la carpeta de datos de la app. Si es muy grande, puedes usarlo donde está:</p>
       <form id="path-form" class="row"><input name="path" placeholder="C:\\Videos\\partido.mp4" class="grow"><button class="btn ghost">Usar este archivo</button></form>
     </div>`;
   }
   function wireVideoUpload(box) {
+    box.querySelector("#url-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const btn = form.querySelector("button");
+      const status = box.querySelector("#url-status");
+      const bar = box.querySelector(".progress");
+      btn.disabled = true;
+      try {
+        const { job_id } = await api(`/api/matches/${S.id}/video-url`, { method: "POST", body: { url: form.url.value } });
+        bar.hidden = false;
+        status.hidden = false;
+        const job = await pollJob(job_id, (j) => {
+          bar.firstElementChild.style.width = `${Math.round(100 * (j.progress || 0))}%`;
+          status.textContent = j.message || "";
+        });
+        if (job.status === "error") throw new Error(job.message.replace(/^Error: /, ""));
+        toast("Vídeo descargado");
+        S.match = await api(`/api/matches/${S.id}`);
+        setupVideo();
+        renderSide();
+      } catch (err) {
+        toast(err.message, "error", 8000);
+        bar.hidden = true;
+        status.hidden = true;
+        btn.disabled = false;
+      }
+    });
     box.querySelector("#file").addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;

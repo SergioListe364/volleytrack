@@ -60,7 +60,9 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
 ## Flujo de trabajo
 
 1. **Equipo**: crea tu equipo y la plantilla con los dorsales.
-2. **Partido**: crea el partido y carga el vídeo. Si el navegador no puede reproducirlo (por ejemplo vídeos HEVC
+2. **Partido**: crea el partido y carga el vídeo: pega el **enlace de YouTube** y la app lo descarga
+   (hasta 1080p), o elige un archivo del ordenador. Descarga solo vídeos que tengas derecho a usar,
+   como los de tu propio equipo. Si el navegador no puede reproducirlo (por ejemplo vídeos HEVC
    de iPhone), la app te ofrece convertirlo.
 3. **Ajustes del partido**:
    - *Calibrar el campo*: marca las 4 esquinas en el vídeo. La IA lo necesita para saber de qué equipo es cada toque.

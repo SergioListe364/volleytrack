@@ -18,6 +18,14 @@ if not exist .venv (
   )
   .venv\Scripts\python -m pip install --upgrade pip
   .venv\Scripts\python -m pip install -r requirements.txt
+  copy /y requirements.txt .venv\requisitos.txt >nul
+)
+rem Si cambian las dependencias (por ejemplo al actualizar la app), se instalan las nuevas.
+fc /b requirements.txt .venv\requisitos.txt >nul 2>nul
+if errorlevel 1 (
+  echo Instalando lo nuevo de esta version...
+  .venv\Scripts\python -m pip install -q -r requirements.txt
+  copy /y requirements.txt .venv\requisitos.txt >nul
 )
 .venv\Scripts\python -m volleytrack %*
 pause
