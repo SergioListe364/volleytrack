@@ -118,7 +118,7 @@ def _sorted(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def build_rallies(
-    rallies: list[dict[str, Any]], events: list[dict[str, Any]]
+    rallies: list[dict[str, Any]], events: list[dict[str, Any]], *, include_suggested: bool = False
 ) -> list[Rally]:
     """Agrupa las acciones en rallies.
 
@@ -138,7 +138,7 @@ def build_rallies(
             source=r.get("source", "manual"),
         )
         for r in sorted(rallies, key=lambda r: (r["set_number"], r["start_t"]))
-        if r.get("status", "confirmed") == "confirmed"
+        if r.get("status", "confirmed") == "confirmed" or include_suggested
     ]
     leftovers: list[dict[str, Any]] = []
     tol = 1.0
@@ -187,14 +187,19 @@ def analyse(
     rallies: list[dict[str, Any]] | None = None,
     players: list[dict[str, Any]] | None = None,
     lineups: list[dict[str, Any]] | None = None,
+    include_suggested: bool = False,
 ) -> dict[str, Any]:
     """Calcula todas las estadísticas de un partido.
 
-    Solo se usan acciones y rallies confirmados; las sugerencias de la IA
-    pendientes de revisar no cuentan.
+    Por defecto solo cuentan acciones y rallies confirmados. Con
+    ``include_suggested`` también cuentan las sugerencias de la IA sin revisar,
+    para tener las estadísticas del partido sin etiquetar nada a mano.
     """
     players = players or []
-    confirmed = [e for e in events if e.get("status", "confirmed") == "confirmed"]
+    confirmed = [
+        e for e in events
+        if e.get("status", "confirmed") == "confirmed" or (include_suggested and e.get("status") == "suggested")
+    ]
     lineup_map: dict[int, dict[str, Any]] = {}
     for lu in lineups or []:
         positions = lu["positions"]
@@ -204,7 +209,7 @@ def analyse(
             positions = json.loads(positions)
         lineup_map[lu["set_number"]] = {**lu, "positions": positions}
 
-    built = build_rallies(rallies or [], confirmed)
+    built = build_rallies(rallies or [], confirmed, include_suggested=include_suggested)
     player_by_id = {p["id"]: p for p in players}
 
     # ---- Marcador, saque y rotaciones -----------------------------------
@@ -362,6 +367,7 @@ def analyse(
             heat[team][skill] = {"points": pts, "zones": dict(zones)}
 
     pending = sum(1 for e in events if e.get("status") == "suggested")
+    ai_used = pending if include_suggested else 0
 
     return {
         "sets": [sets[s] for s in sorted(sets)],
@@ -379,6 +385,7 @@ def analyse(
         "totals": {
             "events": len(confirmed),
             "pending_suggestions": pending,
+            "ai_included": ai_used,
             "rallies": len(rally_rows),
             "rallies_decided": len(decided),
         },

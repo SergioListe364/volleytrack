@@ -118,3 +118,14 @@ export const ICONS = {
   ball: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12c0-4 2-7 5.5-8M12 12c-3.5 2-7 2-9.3.6M12 12c3.5 2 5.5 5 5.6 8.2"/></svg>',
   video: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
 };
+
+// ---- ¿Las estadísticas incluyen lo que propone la IA sin revisar? ----------------
+export const iaPref = () => localStorage.getItem("vt_ia") !== "0";
+export function setIaPref(on) { localStorage.setItem("vt_ia", on ? "1" : "0"); }
+export function iaToggleHTML() {
+  return `<label class="switch" title="Desactívalo para ver solo lo que has revisado"><input type="checkbox" data-ia ${iaPref() ? "checked" : ""}>
+    <span>Contar lo que propone la IA sin revisar</span></label>`;
+}
+export function wireIaToggle(root, onChange) {
+  root.querySelector("[data-ia]")?.addEventListener("change", (e) => { setIaPref(e.target.checked); onChange(); });
+}

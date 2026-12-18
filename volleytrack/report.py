@@ -27,7 +27,7 @@ def slugify(text: str) -> str:
     return text or "informe"
 
 
-def match_data(db: Database, match_id: int) -> dict[str, Any]:
+def match_data(db: Database, match_id: int, *, include_ai: bool = True) -> dict[str, Any]:
     match = db.one("SELECT * FROM matches WHERE id = ?", (match_id,))
     if not match:
         raise KeyError(match_id)
@@ -36,7 +36,7 @@ def match_data(db: Database, match_id: int) -> dict[str, Any]:
     events = db.all("SELECT * FROM events WHERE match_id = ? ORDER BY t", (match_id,))
     rallies = db.all("SELECT * FROM rallies WHERE match_id = ? ORDER BY start_t", (match_id,))
     lineups = db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
-    stats = analyse(events=events, rallies=rallies, players=players, lineups=lineups)
+    stats = analyse(events=events, rallies=rallies, players=players, lineups=lineups, include_suggested=include_ai)
     presence = db.one("SELECT data FROM tracks WHERE match_id = ? AND kind = 'players'", (match_id,))
     return {
         "kind": "match",
@@ -57,13 +57,13 @@ def match_data(db: Database, match_id: int) -> dict[str, Any]:
         "events": [
             {k: e[k] for k in ("id", "t", "set_number", "team", "player_id", "skill", "grade", "x0", "y0", "x1", "y1")}
             for e in events
-            if e["status"] == "confirmed"
+            if e["status"] == "confirmed" or (include_ai and e["status"] == "suggested")
         ],
         "presence": loads(presence["data"]) if presence else None,
     }
 
 
-def season_data(db: Database, team_id: int) -> dict[str, Any]:
+def season_data(db: Database, team_id: int, *, include_ai: bool = True) -> dict[str, Any]:
     """Acumulado de todos los partidos de un equipo."""
     team = db.one("SELECT * FROM teams WHERE id = ?", (team_id,))
     if not team:
@@ -78,13 +78,14 @@ def season_data(db: Database, team_id: int) -> dict[str, Any]:
     rotations = {r: [0, 0, 0, 0] for r in range(1, 7)}  # so_won, so_total, bp_won, bp_total
     for m in matches:
         result = loads(m.get("result"), [])
-        tagged = bool(db.one("SELECT 1 AS x FROM events WHERE match_id = ? AND status = 'confirmed' LIMIT 1", (m["id"],)))
+        statuses = "('confirmed', 'suggested')" if include_ai else "('confirmed')"
+        tagged = bool(db.one(f"SELECT 1 AS x FROM events WHERE match_id = ? AND status IN {statuses} LIMIT 1", (m["id"],)))
         base = {"id": m["id"], "date": m["date"], "opponent": m["opponent"], "title": m["title"],
                 "venue": m.get("venue"), "home": None if m.get("home") is None else bool(m["home"])}
         if not result and not tagged:
             upcoming.append(base)
             continue
-        d = match_data(db, m["id"])
+        d = match_data(db, m["id"], include_ai=include_ai)
         st = d["stats"]
         official = {"A": sum(a > b for a, b in result), "B": sum(b > a for a, b in result)} if result else None
         rows.append(
@@ -201,11 +202,13 @@ def report_title(data: dict[str, Any]) -> str:
     return f"{data['team']['name']} vs {m['opponent']} · {m['date']}"
 
 
-def export(db: Database, out_dir: Path, *, match_id: int | None = None, team_id: int | None = None) -> Path:
+def export(
+    db: Database, out_dir: Path, *, match_id: int | None = None, team_id: int | None = None, include_ai: bool = True
+) -> Path:
     if match_id is not None:
-        data = match_data(db, match_id)
+        data = match_data(db, match_id, include_ai=include_ai)
     elif team_id is not None:
-        data = season_data(db, team_id)
+        data = season_data(db, team_id, include_ai=include_ai)
     else:
         raise ValueError("Indica un partido o un equipo")
     title = report_title(data)

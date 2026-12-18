@@ -24,6 +24,7 @@ import numpy as np
 from ..db import Database, dumps, loads
 from .geometry import Court
 from .rallies import motion_signal, segment_rallies
+from .players import attribute_players, rally_winner
 from .touches import assign_sides, find_touches, infer_actions, landing_point, set_for_time
 
 Progress = Callable[[float, str], None]
@@ -42,6 +43,7 @@ class AnalysisResult:
     events: int
     detector: str
     seconds: float
+    players: int = 0
 
 
 def court_mask(court: Court, shape: tuple[int, int], margin: float = 0.12) -> np.ndarray | None:
@@ -109,6 +111,7 @@ def analyse_match(
     detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"])
     rally_rows = []
     event_rows = []
+    rally_acts: list[tuple[int, list[dict]]] = []
     presence: dict[str, list[list[float]]] = {"A": [], "B": []}
     ball_tracks = []
     total = sum(s.duration for s in segments) or 1.0
@@ -130,6 +133,7 @@ def analyse_match(
         acts = infer_actions(touches, land)
 
         set_no = set_of(seg.start)
+        rally_acts.append((set_no, acts))
         rally_rows.append(
             {
                 "match_id": match_id,
@@ -142,16 +146,6 @@ def analyse_match(
                 "confidence": seg.confidence,
             }
         )
-        for a in acts:
-            event_rows.append(
-                {
-                    "match_id": match_id,
-                    "set_number": set_of(a["t"]),
-                    **a,
-                    "source": "ai",
-                    "status": "suggested",
-                }
-            )
         ball_tracks.append([[round(p.t, 2), round(p.x, 4), round(p.y, 4)] for p in track if not p.interpolated])
 
         if court.calibrated:
@@ -161,22 +155,34 @@ def analyse_match(
                     if c and Court.inside(c[0], c[1], margin=0.15):
                         presence["B" if c[1] < 0.5 else "A"].append([round(c[0], 3), round(c[1], 3)])
 
-    # 4) Guardar ----------------------------------------------------------
+    # 4) Jugadores de cada acción, a partir de la alineación ----------------
+    lineups = {
+        lu["set_number"]: {**lu, "positions": loads(lu["positions"], [])}
+        for lu in db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
+    }
+    players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
+    n_players = attribute_players(rally_acts, lineups, players)
+    for (set_no, acts), row in zip(rally_acts, rally_rows):
+        row["winner"] = rally_winner(acts)
+        for a in acts:
+            event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
+
+    # 5) Guardar ----------------------------------------------------------
     progress(0.96, "Guardando sugerencias…")
     with db.tx() as c:
         c.execute("DELETE FROM events WHERE match_id = ? AND source = 'ai' AND status = 'suggested'", (match_id,))
         c.execute("DELETE FROM rallies WHERE match_id = ? AND source = 'ai' AND status = 'suggested'", (match_id,))
         for r in rally_rows:
             c.execute(
-                "INSERT INTO rallies (match_id, set_number, start_t, end_t, serving_team, source, status, confidence)"
-                " VALUES (:match_id, :set_number, :start_t, :end_t, :serving_team, :source, :status, :confidence)",
+                "INSERT INTO rallies (match_id, set_number, start_t, end_t, serving_team, winner, source, status, confidence)"
+                " VALUES (:match_id, :set_number, :start_t, :end_t, :serving_team, :winner, :source, :status, :confidence)",
                 r,
             )
         for e in event_rows:
             c.execute(
-                "INSERT INTO events (match_id, set_number, t, team, skill, grade, x0, y0, x1, y1, source, status, confidence)"
-                " VALUES (:match_id, :set_number, :t, :team, :skill, :grade, :x0, :y0, :x1, :y1, :source, :status, :confidence)",
-                e,
+                "INSERT INTO events (match_id, set_number, t, team, player_id, skill, grade, x0, y0, x1, y1, source, status, confidence)"
+                " VALUES (:match_id, :set_number, :t, :team, :player_id, :skill, :grade, :x0, :y0, :x1, :y1, :source, :status, :confidence)",
+                {"player_id": None, **e},
             )
         motion_data = {
             "t": [round(float(x), 2) for x in times[::2]],
@@ -188,5 +194,6 @@ def analyse_match(
                 " ON CONFLICT(match_id, kind) DO UPDATE SET data = excluded.data",
                 (match_id, kind, dumps(data)),
             )
-    progress(1.0, f"Listo: {len(rally_rows)} rallies y {len(event_rows)} acciones sugeridas")
-    return AnalysisResult(len(rally_rows), len(event_rows), getattr(detector, "name", "?"), time.time() - t_start)
+    extra = f", {n_players} con jugador" if n_players else " (pon la alineación para que asigne jugadores)"
+    progress(1.0, f"Listo: {len(rally_rows)} rallies y {len(event_rows)} acciones{extra}")
+    return AnalysisResult(len(rally_rows), len(event_rows), getattr(detector, "name", "?"), time.time() - t_start, n_players)

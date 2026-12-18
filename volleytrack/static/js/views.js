@@ -1,5 +1,5 @@
 // Pantallas de inicio, equipo, temporada, ajustes y ayuda.
-import { api, esc, toast, modal, playerName, initials, ICONS } from "./util.js";
+import { api, esc, toast, modal, playerName, initials, ICONS, iaPref, iaToggleHTML, wireIaToggle } from "./util.js";
 
 const POSITIONS = ["", "Colocador/a", "Opuesto/a", "Receptor/a", "Central", "Líbero", "Universal"];
 
@@ -278,17 +278,18 @@ export async function teamView(root, id) {
 }
 
 export async function seasonView(root, id) {
-  const data = await api(`/api/teams/${id}/season`);
+  const data = await api(`/api/teams/${id}/season?ia=${iaPref()}`);
   root.innerHTML = `
   <div class="page">
     <div class="page-head">
       <div><a href="#/equipo/${id}" class="small">← ${esc(data.team.name)}</a><h1>Temporada</h1></div>
-      <div class="row wrap">${exportButtons()}</div>
+      <div class="row wrap">${iaToggleHTML()}${exportButtons()}</div>
     </div>
     <div id="report"></div>
   </div>`;
   window.VolleyReport.render(root.querySelector("#report"), data, {});
   wireExport(root, `/api/teams/${id}/export`);
+  wireIaToggle(root, () => seasonView(root, id));
 }
 
 export function exportButtons() {
@@ -304,7 +305,7 @@ export function wireExport(root, url) {
       const old = btn.textContent;
       btn.textContent = publish ? "Publicando…" : "Exportando…";
       try {
-        const res = await api(url, { method: "POST", body: { publish } });
+        const res = await api(url, { method: "POST", body: { publish, ia: iaPref() } });
         modal(`
           <h2>${publish ? "Informe publicado" : "Informe listo"}</h2>
           <p>Es un único archivo HTML que se abre en cualquier móvil u ordenador, sin conexión. Puedes mandarlo por WhatsApp o correo,

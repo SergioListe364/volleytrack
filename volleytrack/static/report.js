@@ -342,15 +342,23 @@
     (data.players || []).forEach(function (p) { players[p.id] = p; });
     var A = st.teams.A;
     var html = "";
-    var setChips = st.sets.map(function (s) {
-      return '<span class="' + (s.winner === "A" ? "won" : "") + '">Set ' + s.set + ": " + s.score_a + "–" + s.score_b + "</span>";
-    }).join("");
+    var official = data.match.result || [];
+    var setChips = official.length
+      ? official.map(function (s, i) { return '<span class="' + (s[0] > s[1] ? "won" : "") + '">Set ' + (i + 1) + ": " + s[0] + "–" + s[1] + "</span>"; }).join("") +
+        '<span class="vt-muted">resultado oficial</span>'
+      : st.sets.map(function (s) {
+        return '<span class="' + (s.winner === "A" ? "won" : "") + '">Set ' + s.set + ": " + s.score_a + "–" + s.score_b + "</span>";
+      }).join("");
+    var big = official.length
+      ? official.filter(function (s) { return s[0] > s[1]; }).length + "–" + official.filter(function (s) { return s[1] > s[0]; }).length
+      : st.sets_won.A + "–" + st.sets_won.B;
     html += '<section class="card"><div class="vt-header"><div><h1>' + esc(names.A) + " vs " + esc(names.B) + "</h1>" +
       '<p class="sub">' + esc(data.match.date || "") + (data.match.title ? " · " + esc(data.match.title) : "") + "</p>" +
       '<div class="vt-sets">' + setChips + "</div></div>" +
       '<div class="vt-score"><div class="team"><i class="vt-swatch" style="background:var(--team-a)"></i>' + esc(names.A) + '</div><div class="big">' +
-      st.sets_won.A + "–" + st.sets_won.B + '</div><div class="team">' + esc(names.B) + '<i class="vt-swatch" style="background:var(--team-b)"></i></div></div></div>' +
-      (st.totals.pending_suggestions ? '<p class="vt-note">Hay ' + st.totals.pending_suggestions + " sugerencias de la IA sin revisar: no cuentan hasta que las aceptes.</p>" : "") +
+      big + '</div><div class="team">' + esc(names.B) + '<i class="vt-swatch" style="background:var(--team-b)"></i></div></div></div>' +
+      (st.totals.ai_included ? '<p class="vt-note">Incluye ' + st.totals.ai_included + " acciones de la IA sin revisar. Pueden tener errores: revísalas en Sugerencias IA para afinar los números.</p>"
+        : st.totals.pending_suggestions ? '<p class="vt-note">Hay ' + st.totals.pending_suggestions + " sugerencias de la IA sin revisar: no cuentan hasta que las aceptes.</p>" : "") +
       "</section>";
 
     if (!st.totals.events) {

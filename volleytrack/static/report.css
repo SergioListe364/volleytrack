@@ -108,3 +108,4 @@ body.vt-standalone .viz-root { background: var(--page); min-height: 100vh; }
   .vt-report .card, .vt-tile { break-inside: avoid; border-color: #ccc; }
   .vt-tabs { display: none; }
 }
+.vt-grid svg { max-width: 640px; margin: 0 auto; }

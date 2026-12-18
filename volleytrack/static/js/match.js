@@ -1,6 +1,6 @@
 // Pantalla de partido: vídeo, etiquetado rápido, sugerencias de la IA,
 // estadísticas y ajustes (vídeo, calibración del campo y alineaciones).
-import { api, esc, toast, fmtTime, parseCode, playerName, pollJob, SKILLS, GRADES, modal } from "./util.js";
+import { api, esc, toast, fmtTime, parseCode, playerName, pollJob, SKILLS, GRADES, modal, iaPref, iaToggleHTML, wireIaToggle } from "./util.js";
 import { courtSVG, courtPointFromEvent, homography, applyH, COURT_CORNERS, COURT_LINES, NET_LINE } from "./court.js";
 import { exportButtons, wireExport, resultPill } from "./views.js";
 
@@ -97,7 +97,7 @@ export async function matchView(root, id, initialTab) {
     const [events, rallies, stats] = await Promise.all([
       api(`/api/matches/${S.id}/events`),
       api(`/api/matches/${S.id}/rallies`),
-      api(`/api/matches/${S.id}/stats`),
+      api(`/api/matches/${S.id}/stats?ia=${iaPref()}`),
     ]);
     S.events = events;
     S.rallies = rallies;
@@ -128,7 +128,7 @@ export async function matchView(root, id, initialTab) {
     video.hidden = false;
     nv.hidden = true;
     video.src = `/api/matches/${S.id}/video?v=${encodeURIComponent(S.match.video_file || "")}`;
-    video.addEventListener("error", () => {
+    video.onerror = () => {
       nv.hidden = false;
       nv.innerHTML = `<div><p><strong>El navegador no puede reproducir este vídeo.</strong></p>
         <p>Suele pasar con vídeos HEVC de iPhone o algunos .avi/.mkv. La app puede convertirlo a un MP4 compatible.</p>
@@ -140,7 +140,7 @@ export async function matchView(root, id, initialTab) {
         if (job.status === "done") location.reload();
         else toast(job.message, "error", 8000);
       });
-    }, { once: true });
+    };
   }
 
   function videoUploadHTML() {
@@ -230,7 +230,7 @@ export async function matchView(root, id, initialTab) {
   $("#rate").addEventListener("change", (e) => (video.playbackRate = Number(e.target.value)));
   video.addEventListener("play", () => ($("#play").textContent = "❚❚"));
   video.addEventListener("pause", () => ($("#play").textContent = "▶"));
-  video.addEventListener("loadedmetadata", () => { sizeOverlay(); drawTimeline(); });
+  video.addEventListener("loadedmetadata", () => { sizeOverlay(); onTime(); });
   video.addEventListener("timeupdate", onTime);
   window.addEventListener("resize", onResize);
   function onResize() { sizeOverlay(); drawTimeline(); }
@@ -601,25 +601,28 @@ export async function matchView(root, id, initialTab) {
       <div class="card tight">
         <h3>Análisis automático</h3>
         ${!S.match.has_video ? `<p class="muted">Carga primero el vídeo.</p>` : `
-        ${calibrated ? "" : `<p class="pill warn">Sin calibrar el campo la IA no sabe de qué equipo es cada toque. <a href="#" id="go-calib">Calibrar ahora</a></p>`}
+        ${calibrated ? "" : `<p class="callout small">Sin calibrar el campo la IA no sabe de qué equipo es cada toque. <a href="#" id="go-calib">Calibrar ahora</a></p>`}
+        ${(S.match.lineups || []).some((l) => l.positions.filter(Boolean).length === 6) ? "" : `<p class="callout small">Pon la <a href="#" id="go-lineup">alineación inicial</a> de cada set y la IA dirá qué jugador hace cada acción (saque, colocación y, por zona, el resto).</p>`}
+        <p class="small">Las estadísticas salen solas con lo que detecta la IA. Revisar las sugerencias es opcional y sirve para afinar los números.</p>
         <p class="small muted">Detector: ${S.info.yolo ? "YOLO (balón y jugadores)" : "por movimiento (instala la IA completa para detectar jugadores)"}.
         Un partido de 1 h puede tardar de 20 a 90 min sin tarjeta gráfica; puedes seguir usando la app mientras.</p>
         <form id="analyze" class="row wrap">
           <select name="quality"><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="precisa">Precisa (lenta)</option></select>
           <button class="btn">${sugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
         </form>
-        <div id="job" class="small"></div>`}
+        <div id="job" class="small">${S.lastJobMsg ? `<p class="callout small">${esc(S.lastJobMsg)}</p>` : ""}</div>`}
       </div>
       <div class="card tight">
         <div class="row between wrap">
           <h3>Por revisar (${sugg.length})</h3>
           ${sugg.length ? `<div class="row"><button class="btn small" id="accept-all">Aceptar todas</button><button class="btn small danger ghost" id="reject-all">Descartar todas</button></div>` : ""}
         </div>
-        <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Pon el dorsal antes de aceptar." : "No hay sugerencias pendientes."}</p>
+        <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Corrige el dorsal si la IA se equivoca." : "No hay sugerencias pendientes."}</p>
         <div id="sugg-list" class="sugg-list"></div>
       </div>`;
 
     side.querySelector("#go-calib")?.addEventListener("click", (e) => { e.preventDefault(); setTab("ajustes"); startCalibration(); });
+    side.querySelector("#go-lineup")?.addEventListener("click", (e) => { e.preventDefault(); setTab("ajustes"); });
     side.querySelector("#analyze")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const quality = new FormData(e.target).get("quality");
@@ -721,6 +724,7 @@ export async function matchView(root, id, initialTab) {
     });
     jobPolling = false;
     if (S.disposed) return;
+    S.lastJobMsg = job.message;
     if (job.status === "done") toast(job.message, "info", 8000); else toast(job.message, "error", 10000);
     await refresh();
   }
@@ -857,15 +861,19 @@ export async function matchView(root, id, initialTab) {
   // ---------------------------------------------------------------- estadísticas
   async function renderStats() {
     const box = $("#stats-full");
-    box.innerHTML = `<div class="row between wrap stats-actions"><span class="muted small">Solo cuentan las acciones confirmadas.</span><div class="row">${exportButtons()}</div></div><div id="report"></div>`;
+    box.innerHTML = `<div class="row between wrap stats-actions">${iaToggleHTML()}<div class="row">${exportButtons()}</div></div><div id="report"></div>`;
     window.VolleyReport.render(box.querySelector("#report"), S.stats, { clickable: S.match.has_video, onSelect: startPlaylist });
     wireExport(box, `/api/matches/${S.id}/export`);
+    wireIaToggle(box, async () => {
+      S.stats = await api(`/api/matches/${S.id}/stats?ia=${iaPref()}`);
+      renderStats();
+    });
   }
 
   // ---------------------------------------------------------------- lista de reproducción
   function startPlaylist(filter) {
     const items = S.events.filter((e) =>
-      e.status === "confirmed" && e.team === filter.team && e.skill === filter.skill &&
+      (e.status === "confirmed" || (iaPref() && e.status === "suggested")) && e.team === filter.team && e.skill === filter.skill &&
       (filter.player_id === undefined || e.player_id === filter.player_id) &&
       (!filter.grades || filter.grades.includes(e.grade)));
     if (!items.length) return toast("No hay jugadas con ese filtro", "error");

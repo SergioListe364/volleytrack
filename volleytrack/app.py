@@ -172,6 +172,7 @@ class SettingsIn(BaseModel):
 
 class ExportIn(BaseModel):
     publish: bool = False
+    ia: bool = True  # incluir las acciones de la IA sin revisar
 
 
 class LivePointIn(BaseModel):
@@ -388,9 +389,9 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         return {"ok": True}
 
     @app.get("/api/teams/{team_id}/season")
-    def season(team_id: int) -> dict[str, Any]:
+    def season(team_id: int, ia: bool = True) -> dict[str, Any]:
         try:
-            return report_mod.season_data(db, team_id)
+            return report_mod.season_data(db, team_id, include_ai=ia)
         except KeyError:
             raise HTTPException(404, "Equipo no encontrado")
 
@@ -690,9 +691,10 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
 
     # -- estadísticas e informes --
     @app.get("/api/matches/{match_id}/stats")
-    def match_stats(match_id: int) -> dict[str, Any]:
+    def match_stats(match_id: int, ia: bool = True) -> dict[str, Any]:
+        """Estadísticas del partido. Con ``ia`` (por defecto) cuentan también las acciones de la IA sin revisar."""
         match_or_404(match_id)
-        return report_mod.match_data(db, match_id)
+        return report_mod.match_data(db, match_id, include_ai=ia)
 
     @app.get("/api/matches/{match_id}/tracks/{kind}")
     def get_track(match_id: int, kind: str) -> Any:
@@ -716,13 +718,13 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     @app.post("/api/matches/{match_id}/export")
     def export_match(match_id: int, body: ExportIn = ExportIn()) -> dict[str, Any]:
         match_or_404(match_id)
-        path = report_mod.export(db, base / "informes", match_id=match_id)
+        path = report_mod.export(db, base / "informes", match_id=match_id, include_ai=body.ia)
         return export_response(path, body.publish)
 
     @app.post("/api/teams/{team_id}/export")
     def export_season(team_id: int, body: ExportIn = ExportIn()) -> dict[str, Any]:
         try:
-            path = report_mod.export(db, base / "informes", team_id=team_id)
+            path = report_mod.export(db, base / "informes", team_id=team_id, include_ai=body.ia)
         except KeyError:
             raise HTTPException(404, "Equipo no encontrado")
         return export_response(path, body.publish)
@@ -754,8 +756,9 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
             res = analyse_match(db, match_id, path, quality=body.quality, use_yolo=body.use_yolo, progress=progress)
             mins = int(res.seconds // 60)
             return (
-                f"Listo en {mins} min {int(res.seconds % 60)} s: {res.rallies} rallies y {res.events} acciones "
-                f"sugeridas (detector: {res.detector}). Revísalas en la pestaña Sugerencias."
+                f"Listo en {mins} min {int(res.seconds % 60)} s: {res.rallies} rallies y {res.events} acciones"
+                f"{f', {res.players} con jugador' if res.players else ''} (detector: {res.detector}). "
+                "Ya cuentan en Estadísticas; revisarlas aquí es opcional y afina los números."
             )
 
         return {"job_id": jobs.submit(match_id, "analyze", task)}

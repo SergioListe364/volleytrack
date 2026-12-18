@@ -66,11 +66,16 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
    de iPhone), la app te ofrece convertirlo.
 3. **Ajustes del partido**:
    - *Calibrar el campo*: marca las 4 esquinas en el vídeo. La IA lo necesita para saber de qué equipo es cada toque.
-   - *Alineación inicial* de cada set (P1 a P6 y quién saca), para calcular las rotaciones.
+   - *Alineación inicial* de cada set (P1 a P6 y quién saca), para calcular las rotaciones. Con ella, la IA
+     también dice qué jugador hace cada acción.
 4. **Etiquetar**: reproduce y escribe códigos (ver abajo). Marca el inicio de cada set con «Empieza un set aquí».
    Haz clic en el campo pequeño para indicar dónde cae el balón (para los mapas de calor).
-5. **Sugerencias IA**: pulsa *Analizar vídeo*, espera (de 20 a 90 min por partido sin tarjeta gráfica) y revisa:
-   `↑`/`↓` para moverte, `Intro` para aceptar, `Supr` para descartar. Solo cuenta lo aceptado.
+5. **Sugerencias IA**: pulsa *Analizar vídeo* y espera (de 20 a 90 min por partido sin tarjeta gráfica). La IA
+   encuentra los rallies, los toques, el fundamento de cada uno, quién gana el punto y, con la alineación puesta,
+   el jugador: saca quien está en P1, coloca el colocador en pista y el resto se asigna por la zona del campo.
+   **Las estadísticas salen solas** con todo eso. Revisar es opcional y afina los números: `↑`/`↓` para moverte,
+   `Intro` para aceptar, `Supr` para descartar. En Estadísticas, el interruptor *Contar lo que propone la IA sin
+   revisar* permite ver solo lo revisado.
 6. **Estadísticas**: consulta, pulsa números para ver las jugadas y exporta el informe.
 
 ### Códigos de etiquetado

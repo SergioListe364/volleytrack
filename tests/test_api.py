@@ -117,6 +117,7 @@ def test_ai_pipeline_on_synthetic_video(client, tmp_path):
     assert r.json()["video_duration"] == pytest.approx(56, abs=0.5)
     assert client.get(f"/api/matches/{mid}/video").status_code == 200
     client.put(f"/api/matches/{mid}/calibration", json={"corners": CORNERS})
+    client.put(f"/api/matches/{mid}/lineups/1", json={"positions": [ids[n] for n in (1, 4, 7, 9, 11, 13)], "serving_first": "A"})
 
     job_id = client.post(f"/api/matches/{mid}/analyze", json={"quality": "rapida", "use_yolo": False}).json()["job_id"]
     job = client.app_state.jobs.wait(job_id, timeout=300)
@@ -128,10 +129,18 @@ def test_ai_pipeline_on_synthetic_video(client, tmp_path):
         assert r["status"] == "suggested"
         assert abs(r["start_t"] - a) < 2.5 and abs(r["end_t"] - b) < 2.5
 
-    # las sugerencias no cuentan hasta aceptarlas
-    st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
-    assert st["totals"]["events"] == 0
     sugg = client.get(f"/api/matches/{mid}/events?status=suggested").json()
+    assert sugg, "la IA debería proponer acciones en el vídeo sintético"
+    # con la alineación puesta, la IA asigna jugador a las acciones de nuestro equipo
+    ours = [e for e in sugg if e["team"] == "A"]
+    assert ours and any(e["player_id"] in ids.values() for e in ours)
+
+    # estadísticas: por defecto salen ya con lo que propone la IA; «solo revisadas» las excluye
+    st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
+    assert st["totals"]["events"] == len(sugg) and st["totals"]["ai_included"] == len(sugg)
+    assert sum(s["score_a"] + s["score_b"] for s in st["sets"]) == len(RALLIES)
+    st = client.get(f"/api/matches/{mid}/stats", params={"ia": False}).json()["stats"]
+    assert st["totals"]["events"] == 0
     if sugg:
         client.post(f"/api/matches/{mid}/events/bulk", json={"action": "confirm", "all_suggested": True})
         st = client.get(f"/api/matches/{mid}/stats").json()["stats"]

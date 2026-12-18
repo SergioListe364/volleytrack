@@ -18,7 +18,7 @@ export async function liveView(root, id) {
   let timer = null;
 
   async function load() {
-    const [match, stats] = await Promise.all([api(`/api/matches/${S.id}`), api(`/api/matches/${S.id}/stats`)]);
+    const [match, stats] = await Promise.all([api(`/api/matches/${S.id}`), api(`/api/matches/${S.id}/stats?ia=false`)]);
     S.match = match;
     S.stats = stats;
   }
