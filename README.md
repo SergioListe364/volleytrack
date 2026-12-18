@@ -66,6 +66,10 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
    de iPhone), la app te ofrece convertirlo.
 3. **Ajustes del partido**:
    - *Calibrar el campo*: marca las 4 esquinas en el vídeo. La IA lo necesita para saber de qué equipo es cada toque.
+   - *Inicio y final del partido*: pausa justo antes del primer saque y pulsa «Empieza aquí» (y «Acaba aquí» al
+     final). La IA no analiza lo de fuera. Si no lo marcas, intenta quitar sola el calentamiento.
+   - *Marcador en el vídeo*: si se ve un marcador de puntos, enmárcalo con dos clics. La IA mira cuándo cambia para
+     saber cuándo acaba cada punto (y si se le escapó alguno) y cuándo empieza y acaba el partido.
    - *Alineación inicial* de cada set (P1 a P6 y quién saca), para calcular las rotaciones. Con ella, la IA
      también dice qué jugador hace cada acción.
 4. **Etiquetar**: reproduce y escribe códigos (ver abajo). Marca el inicio de cada set con «Empieza un set aquí».

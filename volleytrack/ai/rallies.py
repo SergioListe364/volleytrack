@@ -179,3 +179,33 @@ def detect_pauses(
         elif gap >= pause_gap:
             out.append(Pause(prev.end, nxt.start, "pausa"))
     return out
+
+
+def trim_warmup(
+    segments: list[Segment],
+    *,
+    max_rally: float = 40.0,
+    settle: int = 4,
+) -> tuple[list[Segment], float | None]:
+    """Quita el calentamiento del principio.
+
+    En el calentamiento hay movimiento casi continuo (varios balones a la
+    vez), así que la IA ve «rallies» larguísimos. Un rally real casi nunca
+    pasa de 40 s. Se busca el último tramo demasiado largo antes de que
+    empiecen ``settle`` rallies seguidos de duración normal: el partido empieza
+    después. Devuelve los rallies que quedan y dónde empieza el partido.
+    """
+    last_long = None
+    normal_run = 0
+    for i, s in enumerate(segments):
+        if s.duration > max_rally:
+            last_long = i
+            normal_run = 0
+        else:
+            normal_run += 1
+            if normal_run >= settle:
+                break
+    if last_long is None:
+        return segments, None
+    kept = [s for s in segments[last_long + 1:] if s.duration <= max_rally * 2]
+    return kept, segments[last_long].end
