@@ -50,12 +50,12 @@ Para apuntar un partido sin vídeo desde la banda: crea el partido con **En dire
 jugada, toca dorsal → fundamento → valoración. Las acciones que acaban el punto (ace, punto de ataque o bloqueo,
 errores) suman el punto solas; si el rally acaba de otra forma, pulsa *+1* en el equipo que lo gana.
 
-La primera vez que arranca, la app carga como ejemplo el equipo sénior masculino del CV Megatoxo (2ª División gallega 2026/27) con su plantilla,
+La primera vez que arranca, la app carga como ejemplo el equipo sénior masculino del CV Megatoxos (2ª División gallega 2026/27) con su plantilla,
 el calendario y los resultados oficiales de la federación. Después puedes cargar el vídeo de
 cualquier partido para etiquetarlo y analizarlo. Cada partido admite también un **resultado oficial**
 por sets (en Ajustes del partido), que cuenta en la temporada aunque el partido no esté etiquetado.
 Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y pulsa
-**«Ver el ejemplo: CV Megatoxo»** en el Panel.
+**«Ver el ejemplo: CV Megatoxos»** en el Panel.
 
 ## Flujo de trabajo
 

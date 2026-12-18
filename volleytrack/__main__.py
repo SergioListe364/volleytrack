@@ -11,7 +11,7 @@ from pathlib import Path
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="volleytrack", description="Estadísticas de voleibol en local")
     parser.add_argument("comando", nargs="?", default="iniciar", choices=["iniciar", "demo"],
-                        help="iniciar (por defecto) o demo para crear el equipo de ejemplo (CV Megatoxo)")
+                        help="iniciar (por defecto) o demo para crear el equipo de ejemplo (CV Megatoxos)")
     parser.add_argument("--puerto", type=int, default=int(os.environ.get("VOLLEYTRACK_PORT", 8765)))
     parser.add_argument("--datos", type=Path, default=None, help="carpeta donde guardar los datos")
     parser.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador")
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> None:
         base = data_dir()
         db = Database(base / "volleytrack.db")
         created = create_demo(db)
-        print(f"Equipo de ejemplo CV Megatoxo listo (id {created['team_id']}) en {base}")
+        print(f"Equipo de ejemplo CV Megatoxos listo (id {created['team_id']}) en {base}")
         db.close()
         return
 

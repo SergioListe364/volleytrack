@@ -15,3 +15,11 @@ def test_ensure_example_replaces_legacy_demo_once(tmp_path):
     db.run("DELETE FROM teams WHERE name = ?", (TEAM_NAME,))
     ensure_example(db)
     assert {t["name"] for t in db.all("SELECT name FROM teams")} == {"Mi equipo"}
+
+
+def test_ensure_example_renames_old_name(tmp_path):
+    db = Database(tmp_path / "v.db")
+    ensure_example(db)
+    db.run("UPDATE teams SET name = 'CV Megatoxo'")
+    ensure_example(db)
+    assert [t["name"] for t in db.all("SELECT name FROM teams")] == [TEAM_NAME] == ["CV Megatoxos"]

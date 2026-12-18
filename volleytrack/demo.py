@@ -1,5 +1,6 @@
-"""Equipo de ejemplo: CV Megatoxo, sénior masculino (2ª División gallega, temporada 2026/27).
+"""Equipo de ejemplo: CV Megatoxos, sénior masculino (2ª División gallega, temporada 2026/27).
 
+El club figura en la federación como «Club Voleibol Megatoxo»; el equipo usa su nombre, CV Megatoxos.
 Calendario y resultados oficiales sacados de la web de la Federación Galega de Voleibol
 (voleibolgalicia.com, competición 2ª División · Sénior Masculina, liga regular).
 Los partidos no traen acciones etiquetadas: el vídeo se añade después y se analiza en la app.
@@ -10,7 +11,7 @@ from typing import Any
 
 from .db import Database, dumps
 
-TEAM_NAME = "CV Megatoxo"
+TEAM_NAME = "CV Megatoxos"
 TEAM_COLOR = "#1f6fd1"
 COMPETITION = "2ª División Sénior Masculina"
 HOME_VENUE = "Ximnasio Municipal de Valga"
@@ -31,7 +32,7 @@ ROSTER: list[tuple[int, str, str]] = [
     )
 ]
 
-# (jornada, fecha, rival, en casa, pabellón, sets [[Megatoxo, rival], ...] o None si no se ha jugado)
+# (jornada, fecha, rival, en casa, pabellón, sets [[Megatoxos, rival], ...] o None si no se ha jugado)
 SCHEDULE: list[tuple[int, str, str, bool, str, list[list[int]] | None]] = [
     (1, "2026-10-17", "CV Pontevedra SM2", False, "Pavillón Multiusos da Xunqueira",
      [[29, 27], [28, 26], [7, 25], [25, 18]]),
@@ -57,14 +58,16 @@ SCHEDULE: list[tuple[int, str, str, bool, str, list[list[int]] | None]] = [
 
 
 LEGACY_DEMO_TEAM = "Club Ejemplo (demo)"
+OLD_TEAM_NAME = "CV Megatoxo"  # nombre con el que se cargó en la v0.3.0
 EXAMPLE_KEY = "example_megatoxo"
 
 
 def ensure_example(db: Database) -> None:
-    """Al arrancar: quita el antiguo equipo simulado y carga CV Megatoxo una sola vez.
+    """Al arrancar: quita el antiguo equipo simulado y carga CV Megatoxos una sola vez.
 
     Se marca en ajustes, así que si el usuario borra el ejemplo no vuelve a aparecer.
     """
+    db.run("UPDATE teams SET name = ? WHERE name = ?", (TEAM_NAME, OLD_TEAM_NAME))
     if db.one("SELECT 1 AS x FROM settings WHERE key = ?", (EXAMPLE_KEY,)):
         return
     db.run("DELETE FROM teams WHERE name = ?", (LEGACY_DEMO_TEAM,))

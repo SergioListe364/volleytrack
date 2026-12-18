@@ -64,8 +64,8 @@ export async function homeView(root) {
         <li>Crea un partido y carga el vídeo, o apúntalo en directo desde el móvil.</li>
         <li>Etiqueta o deja que la IA proponga las acciones, revisa y mira las estadísticas.</li>
       </ol>
-      <button class="btn yellow" id="demo">Ver el ejemplo: CV Megatoxo</button>
-      <p class="muted small">Carga el equipo sénior masculino del CV Megatoxo con su calendario y resultados de 2ª División gallega.</p>
+      <button class="btn yellow" id="demo">Ver el ejemplo: CV Megatoxos</button>
+      <p class="muted small">Carga el equipo sénior masculino del CV Megatoxos con su calendario y resultados de 2ª División gallega.</p>
     </section>`}
     <div class="grid2">
       <div>
@@ -117,7 +117,7 @@ export async function homeView(root) {
   });
   root.querySelector("#demo")?.addEventListener("click", async () => {
     const { team_id } = await api("/api/demo", { method: "POST" });
-    toast("Ejemplo cargado: CV Megatoxo");
+    toast("Ejemplo cargado: CV Megatoxos");
     location.hash = `#/equipo/${team_id}`;
   });
   root.querySelector("#new-team").addEventListener("submit", async (e) => {
