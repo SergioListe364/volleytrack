@@ -407,26 +407,43 @@
 
   // ---- Informe de temporada -------------------------------------------------
   function renderSeason(data, opts) {
-    var st = data.stats, ms = data.matches || [];
+    var st = data.stats, ms = data.matches || [], up = data.upcoming || [];
+    var tagged = ms.filter(function (m) { return m.tagged !== false; });
     var won = ms.filter(function (m) { return m.sets_won.A > m.sets_won.B; }).length;
-    var html = '<section class="card"><h1>' + esc(data.team.name) + '</h1><p class="sub">Resumen de temporada · ' + ms.length + " partidos</p></section>";
-    if (!ms.length) return html + '<section class="card"><div class="vt-empty">Aún no hay partidos.</div></section>';
+    var setsFor = ms.reduce(function (a, m) { return a + m.sets_won.A; }, 0);
+    var setsAgainst = ms.reduce(function (a, m) { return a + m.sets_won.B; }, 0);
+    var html = '<section class="card"><h1>' + esc(data.team.name) + '</h1><p class="sub">Resumen de temporada · ' + ms.length + " partidos jugados" +
+      (up.length ? " · " + up.length + " por jugar" : "") + "</p></section>";
+    if (!ms.length && !up.length) return html + '<section class="card"><div class="vt-empty">Aún no hay partidos.</div></section>';
     var A = st.teams.A;
     html += '<div class="vt-tiles" style="margin-bottom:16px">' +
       tile("Partidos", ms.length, won + " ganados · " + (ms.length - won) + " perdidos") +
+      tile("Sets", setsFor + "–" + setsAgainst, "a favor – en contra") +
       tile("Side-out", pct(st.phases.sideout.pct), st.phases.sideout.won + " de " + st.phases.sideout.rallies) +
-      tile("Break", pct(st.phases.break.pct), st.phases.break.won + " de " + st.phases.break.rallies) +
       tile("Eficacia de ataque", signedPct(A.attack.efficiency), A.attack.total + " ataques") +
       tile("Recepción positiva", pct(A.reception.positive_pct), A.reception.total + " recepciones") +
       "</div>";
-    html += card("Partidos", "", '<table class="vt-table"><thead><tr><th>Partido</th><th>Fecha</th><th>Sets</th><th>Side-out</th><th>Break</th><th>Efic. ataque</th><th>Rec. positiva</th><th>Pts−Err</th></tr></thead><tbody>' +
+    function partials(m) {
+      return (m.result || []).map(function (s) { return s[0] + "-" + s[1]; }).join(" · ");
+    }
+    function where(m) { return m.home == null ? "" : m.home ? "casa" : "fuera"; }
+    if (ms.length) html += card("Partidos", tagged.length < ms.length ? "Los partidos sin etiquetar solo muestran el resultado oficial." : "",
+      '<table class="vt-table"><thead><tr><th>Partido</th><th>Fecha</th><th>Sets</th><th>Parciales</th><th>Side-out</th><th>Break</th><th>Efic. ataque</th><th>Rec. positiva</th><th>Pts−Err</th></tr></thead><tbody>' +
       ms.map(function (m) {
-        return "<tr><td>vs " + esc(m.opponent) + "</td><td>" + esc(m.date) + "</td><td>" + m.sets_won.A + "–" + m.sets_won.B + "</td><td>" + pct(m.sideout_pct) +
-          "</td><td>" + pct(m.break_pct) + "</td><td>" + signedPct(m.attack_eff) + "</td><td>" + pct(m.reception_pos) + "</td><td>" + signed(m.points - m.errors) + "</td></tr>";
+        var w = m.sets_won.A > m.sets_won.B;
+        return "<tr><td>vs " + esc(m.opponent) + (where(m) ? ' <span class="vt-muted">(' + where(m) + ")</span>" : "") + "</td><td>" + esc(m.date) +
+          '</td><td><span class="' + (w ? "vt-pos" : "vt-neg") + '">' + m.sets_won.A + "–" + m.sets_won.B + "</span></td><td class=\"vt-muted\">" + esc(partials(m)) +
+          "</td><td>" + pct(m.sideout_pct) + "</td><td>" + pct(m.break_pct) + "</td><td>" + signedPct(m.attack_eff) + "</td><td>" + pct(m.reception_pos) +
+          "</td><td>" + (m.points == null ? "–" : signed(m.points - m.errors)) + "</td></tr>";
       }).join("") + "</tbody></table>");
-    function pts(key) { return ms.map(function (m) { return { v: m[key], label: "vs " + m.opponent + " · " + m.date, short: m.date }; }); }
-    html += card("Tendencias", "Un punto por partido", '<div class="vt-grid">' +
+    if (up.length) html += card("Próximos partidos", "", '<table class="vt-table"><thead><tr><th>Partido</th><th>Fecha</th><th>Jornada</th><th>Pabellón</th></tr></thead><tbody>' +
+      up.map(function (m) {
+        return "<tr><td>vs " + esc(m.opponent) + (where(m) ? ' <span class="vt-muted">(' + where(m) + ")</span>" : "") + "</td><td>" + esc(m.date) + "</td><td>" + esc(m.title) + "</td><td>" + esc(m.venue || "") + "</td></tr>";
+      }).join("") + "</tbody></table>");
+    function pts(key) { return tagged.map(function (m) { return { v: m[key], label: "vs " + m.opponent + " · " + m.date, short: m.date }; }); }
+    if (tagged.length) html += card("Tendencias", "Un punto por partido etiquetado", '<div class="vt-grid">' +
       trend(pts("sideout_pct"), "Side-out", "%") + trend(pts("attack_eff"), "Eficacia de ataque", "%") + trend(pts("reception_pos"), "Recepción positiva", "%") + "</div>");
+    if (!tagged.length) return html + card("Estadísticas por jugador/a", "", '<div class="vt-empty">Carga el vídeo de un partido y etiquétalo (o deja que la IA lo proponga) para ver las estadísticas por jugador/a y por rotación.</div>');
     html += card("Estadísticas por jugador/a (acumuladas)", "", playersTable(st.players, false, st.teams.A));
     html += card("Rotaciones (acumuladas)", "", rotationsTable(st.rotations, null));
     return html;

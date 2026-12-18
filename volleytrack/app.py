@@ -6,7 +6,7 @@ import shutil
 import socket
 import time
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -41,12 +41,18 @@ class PlayerIn(BaseModel):
     active: bool = True
 
 
+SetScore = tuple[Annotated[int, Field(ge=0, le=99)], Annotated[int, Field(ge=0, le=99)]]
+
+
 class MatchIn(BaseModel):
     team_id: int
     opponent: str = "Rival"
     date: Optional[str] = None
     title: str = ""
     notes: str = ""
+    venue: Optional[str] = None
+    home: Optional[bool] = None
+    result: Optional[list[SetScore]] = Field(None, max_length=5)
 
 
 class MatchPatch(BaseModel):
@@ -54,6 +60,22 @@ class MatchPatch(BaseModel):
     date: Optional[str] = None
     title: Optional[str] = None
     notes: Optional[str] = None
+    venue: Optional[str] = None
+    home: Optional[bool] = None
+    result: Optional[list[SetScore]] = Field(None, max_length=5)  # [] borra el resultado
+
+
+def match_values(body: BaseModel) -> dict[str, Any]:
+    values = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "result" in values:
+        values["result"] = dumps([list(s) for s in values["result"]]) if values["result"] else None
+    if "home" in values:
+        values["home"] = int(values["home"])
+    return values
+
+
+def result_sets(result: list[list[int]]) -> dict[str, int]:
+    return {"A": sum(a > b for a, b in result), "B": sum(b > a for a, b in result)}
 
 
 class EventIn(BaseModel):
@@ -258,6 +280,9 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
         m["court_calibration"] = loads(m.get("court_calibration"))
         m["set_starts"] = loads(m.get("set_starts"), [])
         m["has_video"] = bool(m.get("video_file"))
+        m["result"] = loads(m.get("result"), [])
+        m["result_sets"] = result_sets(m["result"]) if m["result"] else None
+        m["home"] = None if m.get("home") is None else bool(m["home"])
         return m
 
     # -- información general --
@@ -310,7 +335,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     def demo() -> dict[str, Any]:
         from .demo import create_demo
 
-        return {"match_id": create_demo(db)}
+        return create_demo(db)
 
     # -- equipos y jugadores --
     @app.get("/api/teams")
@@ -382,8 +407,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     def create_match(body: MatchIn) -> dict[str, Any]:
         if not db.one("SELECT id FROM teams WHERE id = ?", (body.team_id,)):
             raise HTTPException(404, "Equipo no encontrado")
-        values = {k: v for k, v in body.model_dump().items() if v is not None}
-        mid = db.insert("matches", values)
+        mid = db.insert("matches", match_values(body))
         return match_out(match_or_404(mid))
 
     @app.get("/api/matches/{match_id}")
@@ -398,7 +422,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     @app.put("/api/matches/{match_id}")
     def patch_match(match_id: int, body: MatchPatch) -> dict[str, Any]:
         match_or_404(match_id)
-        db.update("matches", match_id, {k: v for k, v in body.model_dump().items() if v is not None})
+        db.update("matches", match_id, match_values(body))
         return get_match(match_id)
 
     @app.delete("/api/matches/{match_id}")

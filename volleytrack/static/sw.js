@@ -1,6 +1,6 @@
 // Service worker: permite instalar VolleyTrack como app y abrir la interfaz
 // aunque el servidor tarde en arrancar. Los datos (/api) van siempre a la red.
-const CACHE = "volleytrack-v2";
+const CACHE = "volleytrack-v3";
 const SHELL = ["/", "/index.html", "/app.css", "/report.css", "/report.js", "/js/main.js", "/js/util.js",
   "/js/views.js", "/js/match.js", "/js/court.js", "/js/live.js", "/icons/icon-192.png", "/manifest.webmanifest"];
 

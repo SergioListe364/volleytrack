@@ -72,11 +72,40 @@ def test_full_manual_flow_and_export(client, tmp_path):
     assert client.get("/js/match.js").status_code == 200
 
 
-def test_demo(client):
-    mid = client.post("/api/demo").json()["match_id"]
-    st = client.get(f"/api/matches/{mid}/stats").json()["stats"]
-    assert st["sets_won"] == {"A": 3, "B": 1}
-    assert len(st["players"]) >= 6
+def test_demo_megatoxo(client):
+    out = client.post("/api/demo").json()
+    tid = out["team_id"]
+    assert client.post("/api/demo").json()["team_id"] == tid  # no se duplica
+    players = client.get(f"/api/teams/{tid}/players").json()
+    assert len(players) == 17
+    assert {p["position"] for p in players} == {"Colocador/a", "Receptor/a", "Opuesto/a", "Líbero", "Central"}
+    matches = client.get("/api/matches", params={"team_id": tid}).json()
+    assert len(matches) == 14
+    played = [m for m in matches if m["result_sets"]]
+    assert len(played) == 6
+    assert sum(m["result_sets"]["A"] > m["result_sets"]["B"] for m in played) == 4
+    # puntos a favor y en contra, como en la clasificación oficial
+    assert sum(a for m in played for a, _ in m["result"]) == 461
+    assert sum(b for m in played for _, b in m["result"]) == 407
+    last = client.get(f"/api/matches/{out['match_id']}").json()
+    assert last["opponent"] == "CS Motor Riveira B" and last["result_sets"] == {"A": 3, "B": 1}
+
+    season = client.get(f"/api/teams/{tid}/season").json()
+    assert len(season["matches"]) == 6 and len(season["upcoming"]) == 8
+    assert season["matches"][0]["sets_won"] == {"A": 3, "B": 1}
+    assert season["matches"][0]["attack_eff"] is None
+    assert client.post(f"/api/teams/{tid}/export", json={"publish": False}).status_code == 200
+
+
+def test_official_result_edit(client):
+    team, ids, match = setup_match(client)
+    mid = match["id"]
+    r = client.put(f"/api/matches/{mid}", json={"result": [[25, 20], [18, 25], [25, 22], [25, 19]], "home": False, "venue": "Pabellón"})
+    assert r.status_code == 200, r.text
+    assert r.json()["result_sets"] == {"A": 3, "B": 1} and r.json()["home"] is False
+    assert client.put(f"/api/matches/{mid}", json={"result": [[25, 20]] * 6}).status_code == 422
+    r = client.put(f"/api/matches/{mid}", json={"result": []})
+    assert r.json()["result"] == [] and r.json()["result_sets"] is None
 
 
 def test_ai_pipeline_on_synthetic_video(client, tmp_path):

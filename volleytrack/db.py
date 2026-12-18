@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS matches (
     court_calibration TEXT,            -- JSON: 4 esquinas en la imagen (0-1)
     set_starts TEXT,                   -- JSON: segundo del vídeo en que empieza cada set
     live_start REAL,                   -- marca de tiempo (epoch) del modo En directo
+    result TEXT,                       -- JSON: resultado oficial por sets [[nuestros, suyos], ...]
+    venue TEXT,                        -- pabellón
+    home INTEGER,                      -- 1 en casa, 0 fuera, NULL sin indicar
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -138,7 +141,7 @@ class Database:
         self._conn.commit()
 
     # Columnas añadidas en versiones posteriores: se crean si faltan.
-    MIGRATIONS = {"matches": {"live_start": "REAL"}}
+    MIGRATIONS = {"matches": {"live_start": "REAL", "result": "TEXT", "venue": "TEXT", "home": "INTEGER"}}
 
     def _migrate(self) -> None:
         for table, cols in self.MIGRATIONS.items():

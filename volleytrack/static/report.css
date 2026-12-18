@@ -60,6 +60,7 @@ body.vt-standalone .viz-root { background: var(--page); min-height: 100vh; }
 .vt-table td:first-child { font-family: inherit; font-size: .85rem; font-weight: 550; }
 .vt-table th, .vt-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 .vt-table th:first-child, .vt-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface-1); }
+.vt-muted { color: var(--text-secondary); font-weight: 400; }
 .vt-table thead th { color: var(--text-secondary); font: 600 .7rem var(--mono); text-transform: uppercase; letter-spacing: .04em; }
 .vt-table thead tr.group th { text-align: center; border-bottom: 2px solid var(--grid); color: var(--text-primary); }
 .vt-table tbody tr:hover td { background: var(--accent); }

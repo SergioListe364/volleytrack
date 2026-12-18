@@ -5,6 +5,13 @@ const POSITIONS = ["", "Colocador/a", "Opuesto/a", "Receptor/a", "Central", "Lí
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+export function resultPill(m) {
+  if (!m.result_sets) return "";
+  const win = m.result_sets.A > m.result_sets.B;
+  const partials = m.result.map(([a, b]) => `${a}-${b}`).join(" · ");
+  return `<span class="pill ${win ? "win" : "loss"}" title="Resultado oficial · ${esc(partials)}">${win ? "Victoria" : "Derrota"} ${m.result_sets.A}–${m.result_sets.B}</span>`;
+}
+
 function matchRow(m) {
   const [y, mo, d] = (m.date || "").split("-");
   return `
@@ -13,9 +20,11 @@ function matchRow(m) {
       <div style="min-width:0">
         <div class="teams"><span class="swatch" style="background:${esc(m.team_color)}"></span> ${esc(m.team_name)} <span class="muted">vs</span> ${esc(m.opponent)}</div>
         <div class="meta">
+          ${resultPill(m)}
           ${m.title ? `<span class="pill">${esc(m.title)}</span>` : ""}
+          ${m.home == null ? "" : `<span class="pill">${m.home ? "Casa" : "Fuera"}</span>`}
           <span class="pill ${m.has_video ? "blue" : ""}">${m.has_video ? "Vídeo" : "Sin vídeo"}</span>
-          <span class="pill">${m.n_events} acciones</span>
+          ${m.n_events ? `<span class="pill">${m.n_events} acciones</span>` : ""}
           ${m.n_suggested ? `<span class="pill warn">${m.n_suggested} por revisar</span>` : ""}
         </div>
       </div>
@@ -56,7 +65,8 @@ export async function homeView(root) {
         <li>Crea un partido y carga el vídeo, o apúntalo en directo desde el móvil.</li>
         <li>Etiqueta o deja que la IA proponga las acciones, revisa y mira las estadísticas.</li>
       </ol>
-      <button class="btn yellow" id="demo">Ver un partido de ejemplo</button>
+      <button class="btn yellow" id="demo">Ver el ejemplo: CV Megatoxo</button>
+      <p class="muted small">Carga el equipo sénior masculino del CV Megatoxo con su calendario y resultados de 2ª División gallega.</p>
     </section>`}
     <div class="grid2">
       <div>
@@ -108,9 +118,9 @@ export async function homeView(root) {
     root.querySelector("#new-match [name=opponent]")?.focus();
   });
   root.querySelector("#demo")?.addEventListener("click", async () => {
-    const { match_id } = await api("/api/demo", { method: "POST" });
-    toast("Partido de ejemplo creado (datos simulados)");
-    location.hash = `#/partido/${match_id}/stats`;
+    const { team_id } = await api("/api/demo", { method: "POST" });
+    toast("Ejemplo cargado: CV Megatoxo");
+    location.hash = `#/equipo/${team_id}`;
   });
   root.querySelector("#new-team").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -170,7 +180,25 @@ export async function teamView(root, id) {
   if (!team) throw new Error("Equipo no encontrado");
 
   async function draw() {
-    const players = await api(`/api/teams/${id}/players`);
+    const [players, matches] = await Promise.all([api(`/api/teams/${id}/players`), api(`/api/matches?team_id=${id}`)]);
+    const played = matches.filter((m) => m.result_sets).sort((a, b) => a.date.localeCompare(b.date));
+    const upcoming = matches.filter((m) => !m.result_sets).sort((a, b) => a.date.localeCompare(b.date));
+    const wins = played.filter((m) => m.result_sets.A > m.result_sets.B).length;
+    const sets = played.reduce((acc, m) => [acc[0] + m.result_sets.A, acc[1] + m.result_sets.B], [0, 0]);
+    const pts = played.reduce((acc, m) => m.result.reduce((a2, [x, y]) => [a2[0] + x, a2[1] + y], acc), [0, 0]);
+    const fixture = (m) => {
+      const [y, mo, d] = m.date.split("-");
+      return `
+        <a class="fixture" href="#/partido/${m.id}">
+          <span class="date"><b>${esc(d)}</b>${esc(MONTHS[Number(mo) - 1] || "")} ${esc(y.slice(2))}</span>
+          <span class="grow" style="min-width:0">
+            <span class="teams"><span class="muted">vs</span> ${esc(m.opponent)}${m.home == null ? "" : ` <span class="pill">${m.home ? "Casa" : "Fuera"}</span>`}</span>
+            <span class="meta">${esc(m.title)}${m.venue ? ` · ${esc(m.venue)}` : ""}</span>
+          </span>
+          ${m.result_sets ? `<span class="score">${resultPill(m)}<span class="partials">${m.result.map(([a, b]) => `${a}-${b}`).join(" ")}</span></span>`
+            : `<span class="pill">Por jugar</span>`}
+        </a>`;
+    };
     root.innerHTML = `
     <div class="page narrow">
       <div class="page-head"><div><a href="#/equipos" class="small">← Equipos</a><h1>${esc(team.name)}</h1><p>${players.length} jugadores en la plantilla</p></div>
@@ -184,8 +212,19 @@ export async function teamView(root, id) {
           <button type="button" class="btn danger ghost" id="del-team">Borrar equipo</button>
         </form>
       </section>
+      ${matches.length ? `
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Calendario y resultados</span><span class="muted small">${played.length} jugados · ${upcoming.length} por jugar</span></div>
+        ${played.length ? `<div class="kpis three">
+          <div class="kpi"><div class="label">Partidos</div><div class="value">${wins}–${played.length - wins}</div></div>
+          <div class="kpi"><div class="label">Sets</div><div class="value">${sets[0]}–${sets[1]}</div></div>
+          <div class="kpi"><div class="label">Puntos</div><div class="value">${pts[0]}–${pts[1]}</div></div>
+        </div>` : ""}
+        <div class="fixtures">${[...played, ...upcoming].map(fixture).join("")}</div>
+      </section>` : ""}
       <section class="card">
         <div class="card-head"><span class="eyebrow">Plantilla</span></div>
+        ${players.length ? "" : `<p class="callout small">Todavía no hay jugadores. Añádelos abajo con su dorsal.</p>`}
         <p class="muted small">El dorsal es lo que escribirás al etiquetar (por ejemplo <kbd>7A#</kbd> = ataque punto de la número 7).</p>
         <div class="roster">
           ${players.map((p) => `

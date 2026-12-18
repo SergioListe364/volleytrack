@@ -48,6 +48,8 @@ def match_data(db: Database, match_id: int) -> dict[str, Any]:
             "opponent": match["opponent"],
             "title": match["title"],
             "has_video": bool(match["video_file"]),
+            "result": loads(match["result"], []),
+            "venue": match["venue"],
         },
         "team": {"id": team["id"], "name": team["name"], "color": team["color"]},
         "players": players,
@@ -71,25 +73,33 @@ def season_data(db: Database, team_id: int) -> dict[str, Any]:
     per_player: dict[Any, dict[str, dict[str, int]]] = {}
     per_team: dict[str, dict[str, dict[str, int]]] = {"A": {}, "B": {}}
     rows = []
+    upcoming = []
     phases = {"sideout": [0, 0], "break": [0, 0]}
     rotations = {r: [0, 0, 0, 0] for r in range(1, 7)}  # so_won, so_total, bp_won, bp_total
     for m in matches:
+        result = loads(m.get("result"), [])
+        tagged = bool(db.one("SELECT 1 AS x FROM events WHERE match_id = ? AND status = 'confirmed' LIMIT 1", (m["id"],)))
+        base = {"id": m["id"], "date": m["date"], "opponent": m["opponent"], "title": m["title"],
+                "venue": m.get("venue"), "home": None if m.get("home") is None else bool(m["home"])}
+        if not result and not tagged:
+            upcoming.append(base)
+            continue
         d = match_data(db, m["id"])
         st = d["stats"]
+        official = {"A": sum(a > b for a, b in result), "B": sum(b > a for a, b in result)} if result else None
         rows.append(
             {
-                "id": m["id"],
-                "date": m["date"],
-                "opponent": m["opponent"],
-                "title": m["title"],
+                **base,
+                "result": result,
+                "tagged": tagged,
                 "sets": st["sets"],
-                "sets_won": st["sets_won"],
-                "attack_eff": st["teams"]["A"]["attack"]["efficiency"],
-                "reception_pos": st["teams"]["A"]["reception"]["positive_pct"],
-                "sideout_pct": st["phases"]["sideout"]["pct"],
-                "break_pct": st["phases"]["break"]["pct"],
-                "points": st["teams"]["A"]["points"],
-                "errors": st["teams"]["A"]["errors"],
+                "sets_won": official or st["sets_won"],
+                "attack_eff": st["teams"]["A"]["attack"]["efficiency"] if tagged else None,
+                "reception_pos": st["teams"]["A"]["reception"]["positive_pct"] if tagged else None,
+                "sideout_pct": st["phases"]["sideout"]["pct"] if tagged else None,
+                "break_pct": st["phases"]["break"]["pct"] if tagged else None,
+                "points": st["teams"]["A"]["points"] if tagged else None,
+                "errors": st["teams"]["A"]["errors"] if tagged else None,
             }
         )
         for p in st["players"]:
@@ -131,6 +141,7 @@ def season_data(db: Database, team_id: int) -> dict[str, Any]:
         "team": {"id": team["id"], "name": team["name"], "color": team["color"]},
         "players": players,
         "matches": rows,
+        "upcoming": upcoming,
         "stats": {
             "players": player_rows,
             "teams": {t: summarise_skills(per_team[t]) for t in ("A", "B")},

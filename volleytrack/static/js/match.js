@@ -2,7 +2,7 @@
 // estadísticas y ajustes (vídeo, calibración del campo y alineaciones).
 import { api, esc, toast, fmtTime, parseCode, playerName, pollJob, SKILLS, GRADES, modal } from "./util.js";
 import { courtSVG, courtPointFromEvent, homography, applyH, COURT_CORNERS, COURT_LINES, NET_LINE } from "./court.js";
-import { exportButtons, wireExport } from "./views.js";
+import { exportButtons, wireExport, resultPill } from "./views.js";
 
 // En móvil no se enfoca el cuadro de código para que no salga el teclado.
 const FINE = matchMedia("(pointer: fine)").matches;
@@ -53,6 +53,7 @@ export async function matchView(root, id, initialTab) {
       <a href="#/" class="back">← Panel</a>
       <h1>${esc(S.match.team.name)} <span class="vs">vs</span> ${esc(S.match.opponent)}</h1>
       <span class="pill date-label">${esc(S.match.date)}</span>
+      <span id="result-pill">${resultPill(S.match)}</span>
       <span class="grow"></span>
       <nav class="tabs" role="tablist">
         ${TABS.map(([k, label]) => `<button role="tab" data-tab="${k}">${label}<span class="badge" data-badge="${k}"></span></button>`).join("")}
@@ -726,6 +727,12 @@ export async function matchView(root, id, initialTab) {
         <label>Rival <input name="opponent" value="${esc(m.opponent)}"></label>
         <label>Fecha <input type="date" name="date" value="${esc(m.date)}"></label>
         <label>Competición / nota <input name="title" value="${esc(m.title)}"></label>
+        <div class="row">
+          <label class="grow">Pabellón <input name="venue" value="${esc(m.venue || "")}"></label>
+          <label>Juega <select name="home"><option value="">—</option><option value="1" ${m.home === true ? "selected" : ""}>En casa</option><option value="0" ${m.home === false ? "selected" : ""}>Fuera</option></select></label>
+        </div>
+        <label>Resultado oficial <input name="result" value="${esc((m.result || []).map(([a, b]) => `${a}-${b}`).join(", "))}" placeholder="25-20, 18-25, 25-22, 25-19" inputmode="numeric"></label>
+        <p class="small muted">Por sets, primero vuestros puntos. Sirve aunque el partido no esté etiquetado.</p>
         <label>Notas <textarea name="notes" rows="2">${esc(m.notes)}</textarea></label>
         <button class="btn ghost">Guardar</button>
       </form>
@@ -789,8 +796,15 @@ export async function matchView(root, id, initialTab) {
     }));
     side.querySelector("#info").addEventListener("submit", async (e) => {
       e.preventDefault();
-      S.match = await api(`/api/matches/${S.id}`, { method: "PUT", body: Object.fromEntries(new FormData(e.target)) });
+      const body = Object.fromEntries(new FormData(e.target));
+      const sets = body.result.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      const parsed = sets.map((x) => x.match(/^(\d{1,2})\s*[-–:]\s*(\d{1,2})$/));
+      if (parsed.some((x) => !x) || parsed.length > 5) return toast("Resultado: escribe los sets así: 25-20, 18-25", "error");
+      body.result = parsed.map((x) => [Number(x[1]), Number(x[2])]);
+      body.home = body.home === "" ? null : body.home === "1";
+      S.match = await api(`/api/matches/${S.id}`, { method: "PUT", body });
       toast("Guardado");
+      root.querySelector("#result-pill").innerHTML = resultPill(S.match);
     });
     side.querySelector("#change-video")?.addEventListener("click", () => {
       const box = side.querySelector("#video-change");

@@ -50,8 +50,11 @@ Para apuntar un partido sin vídeo desde la banda: crea el partido con **En dire
 jugada, toca dorsal → fundamento → valoración. Las acciones que acaban el punto (ace, punto de ataque o bloqueo,
 errores) suman el punto solas; si el rally acaba de otra forma, pulsa *+1* en el equipo que lo gana.
 
-¿Quieres verla funcionando sin vídeo? En la pantalla de inicio pulsa **«Ver un partido de ejemplo»**
-(datos simulados).
+¿Quieres verla funcionando sin vídeo? En la pantalla de inicio pulsa **«Ver el ejemplo: CV Megatoxo»**.
+Carga el equipo sénior masculino del CV Megatoxo (2ª División gallega 2026/27) con su plantilla,
+el calendario y los resultados oficiales de la federación. Después puedes cargar el vídeo de
+cualquier partido para etiquetarlo y analizarlo. Cada partido admite también un **resultado oficial**
+por sets (en Ajustes del partido), que cuenta en la temporada aunque el partido no esté etiquetado.
 
 ## Flujo de trabajo
 
