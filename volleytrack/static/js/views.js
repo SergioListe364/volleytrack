@@ -1,5 +1,5 @@
 // Pantallas de inicio, equipo, temporada, ajustes y ayuda.
-import { api, esc, toast, modal, playerName, install, canInstall, initials, ICONS } from "./util.js";
+import { api, esc, toast, modal, playerName, initials, ICONS } from "./util.js";
 
 const POSITIONS = ["", "Colocador/a", "Opuesto/a", "Receptor/a", "Central", "Líbero", "Universal"];
 
@@ -46,7 +46,6 @@ export async function homeView(root) {
     <div class="page-head">
       <div><span class="eyebrow">Panel</span><h1>Hola, entrenador</h1><p>Tus equipos, partidos y lo que queda por revisar.</p></div>
       <div class="row wrap">
-        <button class="btn ghost" data-install hidden>Instalar como app</button>
         ${teams.length ? `<a class="btn" href="#nuevo" id="go-new">+ Nuevo partido</a>` : ""}
       </div>
     </div>
@@ -111,7 +110,6 @@ export async function homeView(root) {
     </div>
   </div>`;
 
-  wireInstall(root);
   root.querySelector("#go-new")?.addEventListener("click", (e) => {
     e.preventDefault();
     root.querySelector("#nuevo").scrollIntoView({ behavior: "smooth" });
@@ -135,13 +133,6 @@ export async function homeView(root) {
     f.team_id = parseInt(f.team_id, 10);
     const m = await api("/api/matches", { method: "POST", body: f });
     location.hash = live ? `#/directo/${m.id}` : `#/partido/${m.id}/ajustes`;
-  });
-}
-
-function wireInstall(root) {
-  root.querySelectorAll("[data-install]").forEach((b) => {
-    b.hidden = !canInstall();
-    b.addEventListener("click", async () => { if (await install()) toast("VolleyTrack instalada"); });
   });
 }
 
@@ -371,12 +362,6 @@ export async function settingsView(root) {
         <code>iniciar-con-movil.bat</code> en vez de <code>iniciar.bat</code>. Aparecerá aquí un código QR para escanear.</p>
         <p class="muted small">Si Windows pregunta por el firewall, permite el acceso en redes privadas.</p>`}
     </section>
-    ${local ? `<section class="card">
-      <div class="card-head"><span class="eyebrow">Instalar en este ordenador</span></div>
-      <p>VolleyTrack se puede instalar como un programa más, con su icono en el escritorio y en el menú Inicio.</p>
-      <button class="btn" data-install hidden>Instalar VolleyTrack</button>
-      <p class="muted small">Si no ves el botón: en Edge o Chrome, menú ⋯ → <em>Aplicaciones → Instalar este sitio como aplicación</em>.</p>
-    </section>` : ""}
     <section class="card">
       <div class="card-head"><span class="eyebrow">Estado de la app</span></div>
       <table class="table">
@@ -406,7 +391,6 @@ export async function settingsView(root) {
       <p class="muted small">Ojo: lo que publiques en GitHub Pages lo puede ver cualquiera que tenga el enlace.</p>
     </section>
   </div>`;
-  wireInstall(root);
   root.querySelector("#regen")?.addEventListener("click", async () => {
     if (!confirm("Los móviles conectados tendrán que volver a escanear el código. ¿Seguir?")) return;
     await api("/api/network/regenerate", { method: "POST" });

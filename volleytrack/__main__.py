@@ -17,8 +17,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador")
     parser.add_argument("--red", action="store_true",
                         help="permitir entrar desde el móvil por la wifi (con el código QR de Ajustes)")
-    parser.add_argument("--navegador", action="store_true",
-                        help="abrir en una pestaña normal en vez de en ventana de programa")
+    parser.add_argument("--ventana", action="store_true",
+                        help="abrir en una ventana de programa (Edge/Chrome) en vez de en una pestaña del navegador")
+    parser.add_argument("--navegador", action="store_true", help=argparse.SUPPRESS)  # antiguo, ya es lo normal
     args = parser.parse_args(argv)
 
     if args.datos:
@@ -40,7 +41,10 @@ def main(argv: list[str] | None = None) -> None:
 
     from .app import create_app
 
+    from .demo import ensure_example
+
     app = create_app(lan=args.red, port=args.puerto)
+    ensure_example(app.state.db)
     url = f"http://127.0.0.1:{args.puerto}/"
     print(f"\n  VolleyTrack está en marcha: {url}\n  Datos en: {app.state.data}")
     if args.red:
@@ -49,15 +53,15 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  Móvil: conéctate a la misma wifi y escanea el QR de Ajustes (http://{lan_ip()}:{args.puerto}/)")
     print("  Para cerrar, pulsa Ctrl+C o cierra esta ventana.\n")
     if not args.sin_navegador:
-        threading.Timer(1.2, lambda: open_window(url, app_mode=not args.navegador)).start()
+        threading.Timer(1.2, lambda: open_window(url, app_mode=args.ventana)).start()
     uvicorn.run(app, host="0.0.0.0" if args.red else "127.0.0.1", port=args.puerto, log_level="warning")
 
 
-def open_window(url: str, app_mode: bool = True) -> None:
-    """Abre la app en una ventana propia (Edge o Chrome en modo aplicación).
+def open_window(url: str, app_mode: bool = False) -> None:
+    """Abre la app en el navegador por defecto.
 
-    Así se ve como un programa más, sin pestañas ni barra de direcciones. Si
-    no encuentra ninguno de los dos, abre el navegador por defecto.
+    Con ``app_mode`` intenta una ventana propia (Edge o Chrome en modo aplicación),
+    sin pestañas ni barra de direcciones; si no encuentra ninguno, usa el navegador.
     """
     import shutil
     import subprocess

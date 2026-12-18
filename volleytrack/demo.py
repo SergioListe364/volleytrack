@@ -56,6 +56,22 @@ SCHEDULE: list[tuple[int, str, str, bool, str, list[list[int]] | None]] = [
 ]
 
 
+LEGACY_DEMO_TEAM = "Club Ejemplo (demo)"
+EXAMPLE_KEY = "example_megatoxo"
+
+
+def ensure_example(db: Database) -> None:
+    """Al arrancar: quita el antiguo equipo simulado y carga CV Megatoxo una sola vez.
+
+    Se marca en ajustes, así que si el usuario borra el ejemplo no vuelve a aparecer.
+    """
+    if db.one("SELECT 1 AS x FROM settings WHERE key = ?", (EXAMPLE_KEY,)):
+        return
+    db.run("DELETE FROM teams WHERE name = ?", (LEGACY_DEMO_TEAM,))
+    create_demo(db)
+    db.run("INSERT INTO settings (key, value) VALUES (?, '1')", (EXAMPLE_KEY,))
+
+
 def create_demo(db: Database) -> dict[str, Any]:
     """Crea el equipo de ejemplo con su calendario. Si ya existe, no lo duplica."""
     existing = db.one("SELECT id FROM teams WHERE name = ?", (TEAM_NAME,))

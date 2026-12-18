@@ -13,8 +13,8 @@ Pensado para entrenadores de equipos pequeños que no pueden pagar Hudl, Balltim
 - **Compartir sin servidores**: el informe es un único archivo HTML que se abre en cualquier móvil (WhatsApp, correo,
   o PDF desde el navegador). Opcionalmente, publícalo gratis en GitHub Pages con un enlace.
 - **Temporada**: acumulado de todos los partidos y tendencias.
-- **PC y móvil**: se abre como un programa en el ordenador y se puede usar desde el móvil por la wifi
-  (con un código QR). Se instala como app en los dos.
+- **Web en PC y móvil**: se usa en el navegador del ordenador y también desde el móvil por la wifi
+  (con un código QR).
 - **En directo**: apunta el partido desde el móvil en la banda, sin vídeo, con botones grandes.
 
 Todo se guarda en la carpeta `datos/` (una base de datos SQLite y tus vídeos). No se sube nada a internet salvo
@@ -32,8 +32,8 @@ que tú publiques un informe.
 
 En macOS o Linux: `./iniciar.sh`.
 
-La app se abre en su propia ventana, como un programa. Para tenerla en el escritorio y el menú Inicio:
-*Ajustes → Instalar en este ordenador*.
+La app se abre en una pestaña de tu navegador. Si prefieres una ventana aparte, sin pestañas,
+arráncala con `iniciar.bat --ventana`.
 
 ### Usarla desde el móvil
 
@@ -50,11 +50,12 @@ Para apuntar un partido sin vídeo desde la banda: crea el partido con **En dire
 jugada, toca dorsal → fundamento → valoración. Las acciones que acaban el punto (ace, punto de ataque o bloqueo,
 errores) suman el punto solas; si el rally acaba de otra forma, pulsa *+1* en el equipo que lo gana.
 
-¿Quieres verla funcionando sin vídeo? En la pantalla de inicio pulsa **«Ver el ejemplo: CV Megatoxo»**.
-Carga el equipo sénior masculino del CV Megatoxo (2ª División gallega 2026/27) con su plantilla,
+La primera vez que arranca, la app carga como ejemplo el equipo sénior masculino del CV Megatoxo (2ª División gallega 2026/27) con su plantilla,
 el calendario y los resultados oficiales de la federación. Después puedes cargar el vídeo de
 cualquier partido para etiquetarlo y analizarlo. Cada partido admite también un **resultado oficial**
 por sets (en Ajustes del partido), que cuenta en la temporada aunque el partido no esté etiquetado.
+Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y pulsa
+**«Ver el ejemplo: CV Megatoxo»** en el Panel.
 
 ## Flujo de trabajo
 
