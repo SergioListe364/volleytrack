@@ -539,6 +539,9 @@ class DetectorModel:
     touch: bool = True  # el detector da probabilidad de toque por jugador
     touch_recall: float = 0.85
     touch_fp_per_s: float = 0.15
+    # errores vistos en vídeo real con el detector de voleibol:
+    touch_double: float = 0.15  # un segundo pico en el mismo jugador 0,3-0,6 s antes o después
+    touch_neighbor: float = 0.10  # el toque se marca en el jugador de al lado
     extra_people: int = 3  # árbitro, banquillo…
 
 
@@ -591,10 +594,21 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
     # toques: qué fotogramas tienen pico de toque para cada contacto
     touch_hits = {i: rng.random() < det.touch_recall for i in range(len(rally.contacts))}
     spurious = []
+    toucher = {i: c.player for i, c in enumerate(rally.contacts)}
     if det.touch:
         n = rng.poisson(det.touch_fp_per_s * (end - start))
         for _ in range(n):
             spurious.append((float(rng.uniform(start, end)), int(rng.choice(rally.rotation_a + rally.rotation_b))))
+        everyone = rally.rotation_a + rally.rotation_b
+        for i, c in enumerate(rally.contacts):
+            if rng.random() < det.touch_double:
+                spurious.append((c.t + float(rng.choice([-1, 1]) * rng.uniform(0.3, 0.6)), c.player))
+            if rng.random() < det.touch_neighbor:
+                # el jugador más cercano al que toca (en el campo)
+                x0, y0, _ = _interp_feet(rally.feet[c.player], c.t)
+                others = [p for p in everyone if p != c.player]
+                near = min(others, key=lambda p: math.hypot(*(np.subtract(_interp_feet(rally.feet[p], c.t)[:2], (x0, y0)))))
+                toucher[i] = near
     out = []
     for fi, t in enumerate(np.arange(start, end, 1 / det.fps)):
         t = float(t)
@@ -617,7 +631,7 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
             if det.touch:
                 tp = float(rng.uniform(0, 0.08))
                 for i, c in enumerate(rally.contacts):
-                    if c.player == pid and abs(c.t - t) <= 2.5 / 30:
+                    if toucher[i] == pid and abs(c.t - t) <= 2.5 / 30:
                         tp = float(rng.uniform(0.75, 1.0)) if touch_hits[i] else float(rng.uniform(0.1, 0.45))
                 for ts, sp in spurious:
                     if sp == pid and abs(ts - t) <= 2 / 30:

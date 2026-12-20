@@ -668,10 +668,10 @@ export async function matchView(root, id, initialTab) {
         ${calibrated ? "" : `<p class="callout small">Sin calibrar el campo la IA no sabe de qué equipo es cada toque. <a href="#" id="go-calib">Calibrar ahora</a></p>`}
         ${(S.match.lineups || []).some((l) => l.positions.filter(Boolean).length === 6) ? "" : `<p class="callout small">Pon la <a href="#" id="go-lineup">alineación inicial</a> de cada set y la IA dirá qué jugador hace cada acción (saque, colocación y, por zona, el resto).</p>`}
         <p class="small">Las estadísticas salen solas con lo que detecta la IA. Revisar las sugerencias es opcional y sirve para afinar los números.</p>
-        <p class="small muted">Detector: ${S.info.yolo ? "YOLO (balón y jugadores)" : "por movimiento (instala la IA completa para detectar jugadores)"}.
-        Un partido de 1 h puede tardar de 20 a 90 min sin tarjeta gráfica; puedes seguir usando la app mientras.</p>
+        <p class="small muted">Detector: ${S.info.voleibol ? "de voleibol (balón, jugadores y quién toca el balón; la primera vez descarga 9 MB)" : S.info.yolo ? "YOLO (balón y jugadores)" : "por movimiento (sin jugadores)"}.
+        Un partido de 1 h tarda unos 20-40 min en un portátil normal (la mitad en «Rápida»); puedes seguir usando la app mientras.</p>
         <form id="analyze" class="row wrap">
-          <select name="quality"><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="precisa">Precisa (lenta)</option></select>
+          <select name="quality"><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="precisa">Precisa</option></select>
           <button class="btn">${sugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
         </form>
         <div id="job" class="small">${S.lastJobMsg ? `<p class="callout small">${esc(S.lastJobMsg)}</p>` : ""}</div>`}

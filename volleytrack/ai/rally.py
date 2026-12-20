@@ -198,11 +198,24 @@ def _with_court(c: Candidate, court: Court, frames: Sequence[FrameDetections] = 
 def touch_candidates(frames: Sequence[FrameDetections], track: Sequence[BallPoint], court: Court,
                      *, threshold: float = 0.4, window: float = 0.3) -> list[Candidate]:
     """Toques según la red de voleibol: picos de la probabilidad de toque."""
+    real = [q for q in track if not q.interpolated]
+
+    def fit(p: Detection, ball) -> float:
+        # la red a veces marca a quien está al lado: preferimos a quien tiene el balón al alcance
+        if ball is None:
+            return p.touch
+        d = _reach(ball, p)
+        return p.touch * (1.0 if d < 0.5 else 0.5 if d < 1.5 else 0.2)
+
     peaks: list[tuple[float, float, Detection]] = []
     for fd in frames:
-        best = max(fd.people, key=lambda p: p.touch, default=None)
-        if best is not None and best.touch >= threshold:
-            peaks.append((fd.t, best.touch, best))
+        if not fd.people or max(p.touch for p in fd.people) < threshold:
+            continue
+        bp = _ball_near(real, fd.t, 0.05)
+        ball = (bp.x, bp.y) if bp else None
+        best = max((p for p in fd.people if p.touch >= 0.3), key=lambda p: fit(p, ball))
+        score = max(best.touch, threshold)
+        peaks.append((fd.t, score, best))
     # supresión de no máximos: un toque dura varios fotogramas. Dos toques casi a
     # la vez solo valen si son de jugadores en sitios distintos (ataque y bloqueo).
     def where(t, p):
@@ -225,7 +238,6 @@ def touch_candidates(frames: Sequence[FrameDetections], track: Sequence[BallPoin
         if w is not None and all(c[3] is not None and math.hypot(w[0] - c[3][0], w[1] - c[3][1]) > 1.2 for c in close):
             chosen.append((t, s, p, w))
     out = []
-    real = [q for q in track if not q.interpolated]
     for t, s, p, _ in sorted(chosen, key=lambda x: x[0]):
         bp = _ball_near(real, t, 0.1)
         ball = (bp.x, bp.y) if bp else None
@@ -256,14 +268,18 @@ def _merge_close(cands: list[Candidate], window: float) -> list[Candidate]:
     return out
 
 
-def trajectory_candidates(frames: Sequence[FrameDetections], track: Sequence[BallPoint], court: Court) -> list[Candidate]:
+def trajectory_candidates(frames: Sequence[FrameDetections], track: Sequence[BallPoint], court: Court,
+                          min_speed: float = 0.0) -> list[Candidate]:
     """Toques por cambios bruscos de la trayectoria (cuando el detector no da toques)."""
     from .touches import find_touches
 
     by_t = sorted(frames, key=lambda f: f.t)
     times = np.array([f.t for f in by_t]) if by_t else np.array([])
     out = []
+    real = [q for q in track if not q.interpolated]
     for tc in find_touches(track, min_angle=35.0):
+        if _is_apex(real, tc.t, min_speed=min_speed):
+            continue  # el balón llega arriba del todo y empieza a caer: es la gravedad, no un toque
         player = None
         if len(times):
             j = int(np.argmin(np.abs(times - tc.t)))
@@ -287,12 +303,31 @@ def trajectory_candidates(frames: Sequence[FrameDetections], track: Sequence[Bal
     return out
 
 
+def _is_apex(track: Sequence[BallPoint], t: float, span: float = 0.25, min_speed: float = 0.0) -> bool:
+    """El punto más alto de una parábola: sube y baja sin cambiar de lado (en la imagen y crece hacia abajo)."""
+    before = [p for p in track if t - span <= p.t < t - 0.02]
+    after = [p for p in track if t + 0.02 < p.t <= t + span]
+    def speed(seg):
+        return math.hypot(seg[-1].x - seg[0].x, seg[-1].y - seg[0].y) / max(seg[-1].t - seg[0].t, 1e-3) if len(seg) >= 2 else 0.0
+    if min_speed and max(speed(before), speed(after)) < min_speed:
+        return True  # el balón casi no se mueve en la imagen: no hay golpe que lo explique
+    if len(before) < 2 or len(after) < 2:
+        return False
+    vx0 = (before[-1].x - before[0].x) / max(before[-1].t - before[0].t, 1e-3)
+    vy0 = (before[-1].y - before[0].y) / max(before[-1].t - before[0].t, 1e-3)
+    vx1 = (after[-1].x - after[0].x) / max(after[-1].t - after[0].t, 1e-3)
+    vy1 = (after[-1].y - after[0].y) / max(after[-1].t - after[0].t, 1e-3)
+    same_way = vx0 * vx1 > 0 and 0.4 < abs(vx1) / max(abs(vx0), 1e-6) < 2.5
+    still = abs(vx0) < 0.02 and abs(vx1) < 0.02
+    return vy0 <= 0.02 and vy1 >= -0.02 and (same_way or still)
+
+
 def candidates(frames: Sequence[FrameDetections], track: Sequence[BallPoint], court: Court) -> list[Candidate]:
     has_touch = any(p.touch > 0 for fd in frames for p in fd.people)
     if has_touch:
         cands = touch_candidates(frames, track, court)
         # completamos con cambios de trayectoria muy claros que la red no marcó
-        for c in trajectory_candidates(frames, track, court):
+        for c in trajectory_candidates(frames, track, court, min_speed=0.3):
             if c.player is not None and c.score > 0.55 and all(abs(c.t - o.t) > 0.4 for o in cands):
                 c.score *= 0.6
                 cands.append(c)
@@ -319,6 +354,7 @@ def _log(p: float) -> float:
 
 
 MISS = math.log(0.12)  # un toque que no vimos
+KEEP, CROSS = math.log(0.85), math.log(0.15)  # tras el 1.º o 2.º toque, casi siempre sigue jugando el mismo equipo
 
 
 def skill_fit(c: Candidate, cnt: int) -> float:
@@ -373,7 +409,10 @@ def decode(cands: Sequence[Candidate], *, serving_prior: float = 0.0, beam: int 
                 if st.count == 0 and st.virtual_serve is not None and team == st.team and not st.path:
                     continue
                 if team == st.team and st.count in (1, 2, 3):
-                    pen = -2.5 if gap < 0.35 else 0.0
+                    pen = (-2.5 if gap < 0.35 else 0.0) + KEEP
+                    last = cands[st.path[-1][0]] if st.path else None
+                    if last is not None and _same_player(last, c):
+                        pen -= 3.0  # nadie toca dos veces seguidas (salvo tras bloquear)
                     for cnt, extra in ((st.count + 1, 0.0), (st.count + 2, MISS)):
                         if cnt <= 3:
                             new.append(_State(st.score + emit + pen + extra + skill_fit(c, cnt), team, cnt, c.t,
@@ -401,6 +440,8 @@ def decode(cands: Sequence[Candidate], *, serving_prior: float = 0.0, beam: int 
                     min_gap = 0.3
                 if gap < min_gap:
                     pen -= 3.0
+                if st.count in (1, 2):
+                    pen += CROSS  # pasar el balón al rival en el 1.º o 2.º toque es poco habitual
                 for cnt, extra in ((1, 0.0), (2, MISS), (3, 2 * MISS)):
                     if st.count == 0 and cnt > 1:
                         continue  # la recepción la vemos casi siempre
@@ -425,6 +466,15 @@ def decode(cands: Sequence[Candidate], *, serving_prior: float = 0.0, beam: int 
         return [], None
     best_final = max(finals, key=lambda s: s.score)
     return best_final.path, best_final.virtual_serve
+
+
+def _same_player(a: Candidate, b: Candidate) -> bool:
+    if a.player is None or b.player is None:
+        return False
+    la, lb = getattr(a.player, "link", None), getattr(b.player, "link", None)
+    if la is not None and lb is not None:
+        return la == lb
+    return a.court is not None and b.court is not None and math.hypot((a.court[0] - b.court[0]) * 9, (a.court[1] - b.court[1]) * 18) < 0.5
 
 
 def _serve_fit(c: Candidate, team: str) -> float:

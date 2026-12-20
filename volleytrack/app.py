@@ -314,6 +314,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     @app.get("/api/info")
     def info() -> dict[str, Any]:
         from .ai.detection import yolo_available
+        from .ai.volleynet import onnx_available
 
         try:
             import cv2  # noqa: F401
@@ -328,6 +329,7 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
             "grades": GRADES,
             "opencv": has_cv,
             "yolo": yolo_available(),
+            "voleibol": onnx_available(),
             "ffmpeg": ffmpeg_exe() is not None,
         }
 

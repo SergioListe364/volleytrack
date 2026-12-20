@@ -27,8 +27,8 @@ que tú publiques un informe.
 2. Descarga este repositorio (botón verde *Code → Download ZIP*) y descomprímelo.
 3. Haz doble clic en **`iniciar.bat`**. La primera vez tarda unos minutos en preparar todo.
    Se abrirá el navegador en <http://127.0.0.1:8765>.
-4. (Opcional, recomendado) Para la IA completa que detecta jugadores, haz doble clic en **`instalar-ia.bat`**
-   (descarga 1-2 GB). Sin ella la IA detecta rallies y sigue el balón solo por movimiento.
+   La IA de voleibol viene incluida (pesa 9 MB y se descarga sola la primera vez que analizas un vídeo).
+4. (Opcional) `instalar-ia.bat` instala además YOLO (1-2 GB), que solo se usa como respaldo.
 
 En macOS o Linux: `./iniciar.sh`.
 
@@ -74,23 +74,23 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
      también dice qué jugador hace cada acción.
 4. **Etiquetar**: reproduce y escribe códigos (ver abajo). Marca el inicio de cada set con «Empieza un set aquí».
    Haz clic en el campo pequeño para indicar dónde cae el balón (para los mapas de calor).
-5. **Sugerencias IA**: pulsa *Analizar vídeo* y espera (de 20 a 90 min por partido sin tarjeta gráfica). La IA:
+5. **Sugerencias IA**: pulsa *Analizar vídeo* y espera (unos 20-40 min por partido de 1 h, sin tarjeta gráfica). La IA:
    - encuentra los rallies y, si no los has marcado, **dónde empieza cada set** (por los descansos largos);
    - sigue el balón, detecta los toques y deduce el fundamento de cada uno (saque, recepción, colocación,
      ataque, bloqueo, defensa); si no vio el saque, lo añade;
    - decide **quién gana cada punto** por el bote del balón y por quién saca en el rally siguiente;
-   - con la alineación (y los cambios) dice **qué jugador** hace cada acción: saca quien está en P1, coloca el
-     colocador en pista y el resto se asigna por la zona del campo;
+   - con la alineación (y los cambios) dice **qué jugador** hace cada acción: mira dónde está cada uno antes del
+     saque, le asigna su puesto (P1 a P6) y lo sigue durante el rally; la rotación sale de quién saca en cada punto;
    - guarda las pausas largas dentro de un set (posibles cambios o tiempos muertos).
 
    **Las estadísticas salen solas** con todo eso. Revisar es opcional y afina los números: `↑`/`↓` para moverte,
    `Intro` para aceptar, `Supr` para descartar. En Estadísticas, el interruptor *Contar lo que propone la IA sin
-   revisar* permite ver solo lo revisado. La calidad *Precisa* usa un modelo mayor que ve mejor el balón (más lenta).
+   revisar* permite ver solo lo revisado. La calidad *Rápida* analiza la mitad de imágenes (tarda la mitad y acierta algo menos).
 6. **Cambios de jugadores**: al analizar, la IA busca en cada parada entre rallies a dos personas juntas en la
    zona de cambios (junto a nuestra banda, entre la red y la línea de 3 m) con el resto del equipo en el campo.
    Si lo ve, la app te pregunta **quién entra y por quién** (con el vídeo de ese momento) y actualiza la
    alineación desde ahí: el que entra ocupa el sitio del que sale, así que la rotación sigue y los saques y demás
-   acciones pasan al jugador correcto. Si no fue un cambio, pulsa *No hubo cambio*. Sin la IA completa (YOLO)
+   acciones pasan al jugador correcto. Si no fue un cambio, pulsa *No hubo cambio*. Si la IA no ve jugadores,
    pregunta en las pausas largas de cada set. También puedes apuntar un cambio con el botón **Cambio** en
    Etiquetar y En directo, y si apuntas un dorsal que no está en pista te pregunta por quién ha entrado.
    Los cambios de cada set se ven y se borran en *Ajustes del partido*.
@@ -127,15 +127,38 @@ Teclas: `Espacio` reproducir/pausar · `←`/`→` 2 s (con `Mayús` 10 s) · `�
 
 1. **Rallies**: mide cuánto se mueve la imagen (dentro del campo, si está calibrado). Durante el juego hay
    mucho más movimiento que entre puntos; un umbral adaptativo separa ambos.
-2. **Balón y jugadores**: con YOLO (modelo `yolo11n`, se descarga solo la primera vez) o, sin él, buscando
-   manchas pequeñas, redondas y rápidas. Un seguimiento con velocidad constante descarta falsos positivos.
-3. **Toques**: cambios bruscos de dirección del balón. El equipo sale del campo en el que pisa el jugador más cercano.
-4. **Acciones**: el orden de los toques (saque → recepción → colocación → ataque → defensa/bloqueo…) y, para la
-   última, si el balón bota dentro del campo contrario (punto) o fuera/en el propio (error).
+2. **Balón, jugadores y toques**: un modelo entrenado solo con vídeos de voleibol
+   ([RAVEL-VB](https://github.com/asigatchov/fast-volleyball-tracking-inference) de Alexander Sigatchov, licencia MIT)
+   mira 9 imágenes seguidas y dice dónde está el balón, dónde está cada jugador (con un número que se mantiene) y
+   **quién está tocando el balón**. Funciona con `onnxruntime`, sin tarjeta gráfica. En un vídeo real de pabellón
+   encuentra el balón en el 80 % de las imágenes en que se ve, frente al 14 % de YOLO (`yolo11n`), que queda como respaldo.
+3. **Lectura del rally con las reglas**: de todos los toques posibles elige la secuencia que mejor cumple el
+   reglamento (saque desde detrás de la línea, como mucho 3 toques por lado, el bloqueo no cuenta, nadie toca dos
+   veces seguidas) y la altura y velocidad de cada toque (una colocación es suave y alta; un ataque, fuerte y arriba).
+   Si falta un toque, lo supone. Así salen el equipo y el fundamento de cada toque.
+4. **Quién gana el punto**: el bote del balón (comprobando con su tamaño que de verdad toca el suelo y con cuidado
+   cerca de las líneas) y, sobre todo, **quién saca en el rally siguiente**. Después se corrige el marcador entero
+   para que sea coherente.
+5. **Jugadores**: la posición de cada uno antes del saque da su puesto en la rotación; se le sigue durante el rally.
 
-Precisión esperable con cámara desde la grada: los rallies se detectan bien; los toques y el equipo, razonablemente
-(mejor cuanto más alta y quieta esté la cámara); **el dorsal de quien toca hay que ponerlo a mano**. Por eso todo lo de la IA
-llega como sugerencia.
+### Cuánto acierta
+
+Se mide con un simulador (`bench/`) que juega partidos enteros con física del balón, rotaciones y los errores
+típicos del detector (toques que no ve, toques dobles, toques atribuidos al compañero de al lado), y compara lo
+que entiende la IA con lo que pasó de verdad. Dos partidos por cámara:
+
+| Cámara | Ganador del punto | Equipo del toque | Fundamento | Toques encontrados (F1) | Jugador |
+|---|---|---|---|---|---|
+| Detrás del fondo, baja | 98 % | 98 % | 94 % | 90 % | 78 % |
+| Detrás del fondo, alta | 98 % | 98 % | 93 % | 89 % | 65 % |
+| Lateral | 100 % | 99 % | 95 % | 91 % | 76 % |
+| Esquina | 99 % | 98 % | 93 % | 89 % | 78 % |
+
+Antes de este cambio el ganador del punto acertaba el 53-76 % y el jugador el 6-24 %. Un simulador no es un vídeo
+real: las cifras reales serán algo peores, sobre todo con cámara mala o gente delante. Por eso todo lo de la IA llega
+como sugerencia y se corrige con una tecla.
+
+Para medirlo tú: `.venv/bin/python -m bench.evaluate --partidos 2 --camara lateral --confusion`.
 
 ## Compartir con un enlace (GitHub Pages)
 
