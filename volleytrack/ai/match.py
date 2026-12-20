@@ -28,12 +28,14 @@ def outcome_evidence(acts: Sequence[dict]) -> float:
         return 0.0
     last = acts[-1]
     sign = 1.0 if last["team"] == "A" else -1.0
+    # cuanto más cerca de una línea o de la red bota, menos nos fiamos
+    trust = min(max(last.get("landing_margin", 1.0) / 0.8, 0.25), 1.0)
     if last.get("winner_hint"):
-        return 1.2 * (1.0 if last["winner_hint"] == "A" else -1.0)
+        return 1.2 * trust * (1.0 if last["winner_hint"] == "A" else -1.0)
     if last["grade"] == "#":
-        return 2.0 * sign
+        return 2.0 * trust * sign
     if last["grade"] == "=":
-        return -2.0 * sign
+        return -2.0 * trust * sign
     # sin bote claro: quien toca último suele ganar si fue un ataque, y perder si no
     return (0.6 if last["skill"] in ("A", "S", "B") else -0.4) * sign
 
@@ -124,10 +126,13 @@ def interpret_match(
     winners = decide_winners(rally_acts)
     for (_, acts), w in zip(rally_acts, winners):
         make_consistent(acts, w)
-    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []))
+    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []),
+                                  [prep.formation for _, prep, _ in prepared])
     for _, acts in rally_acts:
         for a in acts:
             a.pop("winner_hint", None)
             a.pop("serve_seen", None)
             a.pop("serve_fit", None)
+            a.pop("landing_margin", None)
+            a.pop("link", None)
     return rally_acts, winners, n_players

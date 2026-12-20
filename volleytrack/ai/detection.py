@@ -30,6 +30,7 @@ class Detection:
     conf: float
     touch: float = 0.0  # probabilidad de que esta persona esté tocando el balón (detector de voleibol)
     track: int | None = None  # identificador de seguimiento (mismo jugador en fotogramas seguidos)
+    link: int | None = None  # el mismo jugador durante todo el rally (``tracking.link_tracks``)
 
     @property
     def feet(self) -> tuple[float, float]:
@@ -195,6 +196,8 @@ class BallPoint:
     y: float
     conf: float
     interpolated: bool = False
+    h: float = 0.0  # alto del balón en la imagen (para saber dónde toca el suelo)
+    w: float = 0.0  # ancho del balón en la imagen (dice a qué distancia está)
 
 
 def track_ball(
@@ -236,7 +239,7 @@ def track_ball(
                 else:
                     missed += 1
                     continue
-        point = BallPoint(fd.t, best.x, best.y, best.conf)
+        point = BallPoint(fd.t, best.x, best.y, best.conf, h=best.h, w=best.w)
         if last is not None:
             steps = missed + 1
             vel = ((point.x - last.x) / steps, (point.y - last.y) / steps)

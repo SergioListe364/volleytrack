@@ -98,6 +98,7 @@ def attribute_players(
     lineups: dict[int, dict[str, Any]],
     players: Sequence[dict[str, Any]],
     substitutions: Sequence[dict[str, Any]] | None = None,
+    formations: Sequence[dict[int, tuple[float, float]]] | None = None,
 ) -> int:
     """Rellena ``player_id`` en las acciones de nuestro equipo. Devuelve cuántas asignó.
 
@@ -109,26 +110,39 @@ def attribute_players(
     assigned = 0
     rotation: dict[int, int] = {}
     serving: dict[int, str] = {}
-    for set_no, acts in rallies:
+    nxt_serving: dict[int, str] = {}
+    from .tracking import slots_from_formation
+
+    for k_rally, (set_no, acts) in enumerate(rallies):
         lu = lineups.get(set_no)
         if not lu or len(lu.get("positions") or []) < 6:
             continue
         positions = _positions_with_subs(lu["positions"], list(substitutions or []), set_no, acts[0].get("t", 0.0) if acts else 0.0)
-        if set_no not in rotation:
+        first_of_set = set_no not in rotation
+        if first_of_set:
             rotation[set_no] = 0
             serving[set_no] = lu.get("serving_first") or "A"
+        # Quién saca en este rally: lo que ve la IA manda; si no lo ve, el ganador del anterior.
+        cur = acts[0]["team"] if acts and acts[0]["skill"] == "S" else nxt_serving.get(set_no, serving[set_no])
+        # Rotamos al recuperar el saque. Se mira el saque de cada rally (que se ve muy bien)
+        # y no solo el ganador del anterior, así un ganador mal deducido no descoloca la rotación.
+        if not first_of_set and cur == "A" and serving[set_no] == "B":
+            rotation[set_no] = (rotation[set_no] + 1) % 6
+        serving[set_no] = cur
         rot = rotation[set_no]
-        # Quien saca según la IA manda; si no hay saque detectado, seguimos el marcador.
-        if acts and acts[0]["skill"] == "S":
-            serving[set_no] = acts[0]["team"]
         on_court = [position_at(positions, rot, k) for k in range(1, 7)]
         setter = next((pid for pid in on_court if pid in setters), None)
+        # quién es quién por cómo estaban colocados antes del saque, y luego seguidos
+        form = formations[k_rally] if formations and k_rally < len(formations) else None
+        slot_of = slots_from_formation(form, serving[set_no] == "A") if form else {}
         for a in acts:
             if a["team"] != "A" or a.get("player_id"):
                 continue
             pid, conf = None, 0.0
             if a["skill"] == "S":
                 pid, conf = position_at(positions, rot, 1), 0.9
+            elif a.get("link") is not None and a["link"] in slot_of:
+                pid, conf = position_at(positions, rot, slot_of[a["link"]]), 0.8
             elif a["skill"] == "E" and setter is not None:
                 pid, conf = setter, 0.75
             else:
@@ -142,7 +156,7 @@ def attribute_players(
                 assigned += 1
         winner = rally_winner(acts)
         if winner:
-            if winner == "A" and serving[set_no] == "B":
-                rotation[set_no] = (rot + 1) % 6
-            serving[set_no] = winner
+            nxt_serving[set_no] = winner
+        else:
+            nxt_serving.pop(set_no, None)
     return assigned

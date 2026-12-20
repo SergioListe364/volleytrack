@@ -271,9 +271,10 @@ def trajectory_candidates(frames: Sequence[FrameDetections], track: Sequence[Bal
                 near = min(by_t[j].people, key=lambda p: _reach((tc.x, tc.y), p))
                 if _reach((tc.x, tc.y), near) < 0.6:
                     player = near
-        score = 0.25 + 0.5 * tc.strength
-        if player is None:
-            score *= 0.6 if any(f.people for f in by_t[:5]) else 1.0
+        # sin red de toques, un cambio brusco de dirección es casi siempre un toque
+        score = 0.55 + 0.4 * tc.strength
+        if player is None and any(f.people for f in by_t[:5]):
+            score -= 0.15  # nadie cerca del balón: puede ser un rebote o un falso balón
         c = Candidate(t=tc.t, score=float(np.clip(score, 0.05, 0.9)), player=player, ball=(tc.x, tc.y), source="trayectoria")
         c = _with_court(c, court, frames, track)
         if player is None and court.calibrated:
@@ -471,7 +472,8 @@ def label(cands: Sequence[Candidate], path, virtual_serve, *, rally_start: float
         c = cands[i]
         conf = c.score * max(c.p_a, 1 - c.p_a) if c.player is not None else c.score * 0.6
         acts.append({"t": round(c.t, 2), "team": team, "skill": "?", "grade": "!", "confidence": round(conf, 2),
-                     "x0": c.court[0] if c.court else None, "y0": c.court[1] if c.court else None, "count": cnt})
+                     "x0": c.court[0] if c.court else None, "y0": c.court[1] if c.court else None, "count": cnt,
+                     "link": getattr(c.player, "link", None)})
     # fundamentos por el orden
     prev = None
     for k, a in enumerate(acts):
@@ -509,6 +511,9 @@ def grade_end(acts: list[dict], landing: tuple[float, float] | None) -> None:
         return
     u, v = landing
     last["x1"], last["y1"] = round(float(u), 3), round(float(v), 3)
+    # metros hasta la línea o la red más cercana: si bota casi encima, la duda es grande
+    margin = min(abs(v - 0.5) * 18, abs(u) * 9, abs(1 - u) * 9, abs(v) * 18, abs(1 - v) * 18)
+    last["landing_margin"] = round(float(margin), 2)
     inside = Court.inside(u, v, margin=0.015)
     land_side = "B" if v < 0.5 else "A"
     if inside and land_side != last["team"]:
@@ -530,8 +535,34 @@ def grade_end(acts: list[dict], landing: tuple[float, float] | None) -> None:
         acts[-2]["grade"] = "/"
 
 
+def on_floor(b: BallPoint, court: Court) -> bool | None:
+    """¿Está el balón en el suelo? Se compara su tamaño con el que tendría en el suelo.
+
+    Si el balón está en el aire, el punto del suelo que hay «detrás» en la
+    imagen está más lejos de la cámara, y allí un balón se vería más pequeño
+    de lo que se ve. ``None`` si no se puede saber (sin calibrar o sin tamaño).
+    """
+    if not court.calibrated or b.w <= 0:
+        return None
+    uv = court.to_court(b.x, b.y + b.h / 2)
+    if not uv:
+        return None
+    # tamaño en la imagen de 21 cm en el suelo en ese punto, a lo ancho y a lo largo; una
+    # esfera se ve del tamaño de la dirección que no se acorta con la perspectiva (la mayor)
+    du, dv = 0.21 / 9.0 / 2, 0.21 / 18.0 / 2
+    sizes = []
+    for a, c in ((court.to_image(uv[0] - du, uv[1]), court.to_image(uv[0] + du, uv[1])),
+                 (court.to_image(uv[0], uv[1] - dv), court.to_image(uv[0], uv[1] + dv))):
+        if a and c:
+            sizes.append(math.hypot(c[0] - a[0], c[1] - a[1]))
+    expected = max(sizes, default=0.0)
+    if expected <= 0:
+        return None
+    return 0.55 < b.w / expected < 1.6
+
+
 def find_bounces(track: Sequence[BallPoint], frames: Sequence[FrameDetections], cands: Sequence[Candidate],
-                 after: float) -> list[tuple[BallPoint, bool]]:
+                 after: float, court: Court | None = None) -> list[tuple[BallPoint, bool]]:
     """Botes del balón en el suelo después de ``after``: ``[(punto, seguro)]``.
 
     Un bote es un punto en el que el balón deja de bajar y vuelve a subir de
@@ -562,7 +593,11 @@ def find_bounces(track: Sequence[BallPoint], frames: Sequence[FrameDetections], 
                 continue  # el balón está en las manos/brazos de alguien: no es un bote
         if out and b.t - out[-1][0].t < 0.3:
             continue
-        sure = touch_model and v_in > 0.12 and v_out < -0.03 and not any(abs(cd.t - b.t) < 0.35 and cd.score > 0.3 for cd in cands)
+        floor = on_floor(b, court) if court is not None else None
+        if floor is False:
+            continue  # el balón está en el aire: es un toque que no vimos, no un bote
+        sure = (touch_model and floor is True and v_in > 0.12 and v_out < -0.03
+                and not any(abs(cd.t - b.t) < 0.35 and cd.score > 0.3 for cd in cands))
         out.append((b, sure))
     return out
 
@@ -572,20 +607,28 @@ class Prepared:
     track: list[BallPoint]
     cands: list[Candidate]
     bounces: list[tuple[BallPoint, bool]]
+    formation: dict[int, tuple[float, float]] = field(default_factory=dict)  # nuestros jugadores antes del saque
 
 
 def prepare(frames: Sequence[FrameDetections], court: Court) -> Prepared:
     """Lo que no depende del resto del partido: trayectoria, toques candidatos y bote final."""
+    from .tracking import formation, link_tracks
+
+    link_tracks(frames)
     track = clean_track(frames)
     cands = candidates(frames, track, court)
+    form: dict[int, tuple[float, float]] = {}
+    if cands:
+        serve = next((c for c in cands[:3] if max(_serve_fit(c, "A"), _serve_fit(c, "B")) > 0), cands[0])
+        form = formation(frames, court, serve.t)
     bounces: list[tuple[BallPoint, bool]] = []
     if cands:
-        bounces = find_bounces(track, frames, cands, cands[0].t + 0.5)
+        bounces = find_bounces(track, frames, cands, cands[0].t + 0.5, court)
         sure = next((b for b, ok in bounces if ok), None)
         if sure is not None:
             cands = [c for c in cands if c.t < sure.t]
             bounces = [(b, ok) for b, ok in bounces if b.t <= sure.t]
-    return Prepared(track, cands, bounces)
+    return Prepared(track, cands, bounces, form)
 
 
 def interpret(prep: Prepared, court: Court, *, rally_start: float | None = None, serving_prior: float = 0.0) -> list[dict]:
@@ -595,7 +638,8 @@ def interpret(prep: Prepared, court: Court, *, rally_start: float | None = None,
     if acts:
         bounce = next((b for b, _ in prep.bounces if b.t > acts[-1]["t"] + 0.15), None)
         if bounce is not None and court.calibrated:
-            landing = court.to_court(bounce.x, bounce.y)
+            # el balón toca el suelo por abajo: su centro está un radio más arriba
+            landing = court.to_court(bounce.x, bounce.y + bounce.h / 2)
         else:
             landing = landing_after(prep.track, acts[-1]["t"], court)
         grade_end(acts, landing)

@@ -596,8 +596,9 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
         for _ in range(n):
             spurious.append((float(rng.uniform(start, end)), int(rng.choice(rally.rotation_a + rally.rotation_b))))
     out = []
-    for t in np.arange(start, end, 1 / det.fps):
+    for fi, t in enumerate(np.arange(start, end, 1 / det.fps)):
         t = float(t)
+        clip = fi // 9  # como el detector real: el número de seguimiento solo dura un clip de 9 fotogramas
         fd = FrameDetections(t=round(t, 4))
         # personas
         boxes = {}
@@ -611,7 +612,8 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
                 continue
             j = det.box_jitter * b.h
             d = Detection(b.x + rng.normal(0, j * 0.3), b.y + rng.normal(0, j), b.w * (1 + rng.normal(0, 0.05)),
-                          b.h * (1 + rng.normal(0, det.box_jitter)), float(rng.uniform(0.5, 0.95)), track=pid)
+                          b.h * (1 + rng.normal(0, det.box_jitter)), float(rng.uniform(0.5, 0.95)),
+                          track=(pid + 1000 * clip) if det.touch else None)
             if det.touch:
                 tp = float(rng.uniform(0, 0.08))
                 for i, c in enumerate(rally.contacts):
@@ -625,7 +627,7 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
         for k, (x, y) in enumerate(extras):
             b = person_box(cam, x + 0.2 * math.sin(t + k), y, 0.0)
             if b is not None and rng.random() < det.person_recall:
-                b.track = 900 + k
+                b.track = (900 + k + 1000 * clip) if det.touch else None
                 fd.people.append(b)
         # balón
         cands = []
@@ -634,11 +636,13 @@ def detections(rally: Rally, cam: Camera, det: DetectorModel, rng: np.random.Gen
             if 0 <= i < len(ts_ball) and abs(ts_ball[i] - t) < 0.02:
                 _, x, y, z = rally.ball[i]
                 q = cam.project(x, y, z)
-                if q is not None and 0 <= q[0] <= 1 and 0 <= q[1] <= 1:
+                top = cam.project(x, y, z + 2 * BALL_R)
+                if q is not None and top is not None and 0 <= q[0] <= 1 and 0 <= q[1] <= 1:
+                    bh = max(abs(q[1] - top[1]), 0.004)
                     occl = any(abs(q[0] - b.x) < b.w / 2 and abs(q[1] - b.y) < b.h / 2 for b in boxes.values())
                     if rng.random() < det.ball_recall * (0.7 if occl else 1.0):
                         cands.append(Detection(q[0] + rng.normal(0, det.ball_jitter), q[1] + rng.normal(0, det.ball_jitter),
-                                               0.01, 0.018, float(rng.uniform(0.4, 0.95))))
+                                               bh / cam.aspect, bh * (1 + rng.normal(0, 0.1)), float(rng.uniform(0.4, 0.95))))
         if rng.random() < det.static_fp:
             cands.append(Detection(static[0], static[1], 0.01, 0.018, float(rng.uniform(0.3, 0.6))))
         if rng.random() < det.ball_fp:
