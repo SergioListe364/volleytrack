@@ -24,7 +24,7 @@ import numpy as np
 from ..db import Database, dumps, loads
 from .geometry import Court
 from .rallies import detect_pauses, motion_signal, segment_rallies, sets_from_result, trim_warmup
-from .scoreboard import align_with_scoreboard, scoreboard_changes
+from .scoreboard import RoiFinder, align_with_scoreboard, scoreboard_changes
 from .match import interpret_match
 from .rally import prepare as prepare_rally
 from .touches import set_for_time
@@ -111,9 +111,15 @@ def analyse_match(
     if first is not None:
         mask = court_mask(court, first[1].shape[:2])
 
+    finder = None if roi else RoiFinder()  # sin recuadro marcado, se busca el marcador
+
     def motion_frames():
         last_report = 0.0
+        next_second = t0
         for t, g in iter_frames(video_path, sample_fps=5, start=t0, end=t1, width=motion_w, gray=True):
+            if finder is not None and t >= next_second:
+                finder.add(g)
+                next_second = t + 1.0
             if t - last_report > 10:
                 last_report = t
                 progress(0.01 + 0.22 * min((t - t0) / span, 1.0), f"Buscando los rallies… {int(t)} s")
@@ -128,6 +134,9 @@ def analyse_match(
             bounds.update(start=round(warm_end, 2), source="calentamiento")
 
     # 1b) Marcador visible en el vídeo: cada cambio es un punto terminado ------
+    if finder is not None:
+        roi = finder.roi()
+        bounds["roi"] = roi
     if roi:
         progress(0.23, "Mirando el marcador…")
         changes = scoreboard_changes(

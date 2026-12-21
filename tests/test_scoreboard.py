@@ -91,3 +91,21 @@ def test_pipeline_skips_warmup_and_uses_scoreboard(tmp_path):
         assert m["match_start"] == 100
         rallies, _ = run()
         assert all(r["start_t"] >= 99 for r in rallies) and len(rallies) == 3
+
+
+def test_roi_finder_finds_scoreboard_not_players():
+    from volleytrack.ai.scoreboard import RoiFinder
+
+    rng = np.random.default_rng(0)
+    f = RoiFinder()
+    for t in range(600):
+        g = np.full((90, 160), 80, np.uint8)
+        x = int(80 + 50 * np.sin(t / 3))  # alguien que se mueve por la pista
+        g[50:70, x:x + 8] = 200
+        g[5:12, 20:26] = 40 + 50 * ((t // 12) % 4)  # puntos de un equipo
+        g[5:12, 40:46] = 40 + 50 * ((t // 17) % 4)  # puntos del otro
+        g += rng.integers(0, 3, g.shape, dtype=np.uint8)
+        f.add(g)
+    x0, y0, x1, y1 = f.roi()
+    assert x0 < 20 / 160 and x1 > 46 / 160 and y0 < 5 / 90 and y1 > 12 / 90 and y1 < 0.3 and x1 < 0.45
+    assert RoiFinder().roi() is None

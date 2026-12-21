@@ -97,6 +97,60 @@ def changed_side(a: np.ndarray, b: np.ndarray, level: int = 40) -> str | None:
     return "L" if left > 0.6 else "R" if left < 0.4 else None
 
 
+class RoiFinder:
+    """Busca sola el recuadro del marcador (si el entrenador no lo ha marcado).
+
+    Se le pasa un fotograma en gris por segundo. Un píxel del marcador casi
+    nunca cambia y, cuando cambia, salta de un valor quieto a otro quieto (un
+    número que pasa a otro). Lo que se mueve por la pista cambia de forma
+    desordenada. Se cuentan por píxel los «escalones» y todos los cambios.
+    """
+
+    def __init__(self, level: int = 25, hold: int = 4) -> None:
+        self.level, self.hold = level, hold
+        self.buf: list[np.ndarray] = []
+        self.steps: np.ndarray | None = None
+        self.changes: np.ndarray | None = None
+
+    def add(self, gray: np.ndarray) -> None:
+        g = gray.astype(np.int16)
+        if self.steps is None or self.steps.shape != g.shape:
+            self.buf, self.steps, self.changes = [], np.zeros(g.shape, np.int32), np.zeros(g.shape, np.int32)
+        if self.buf:
+            self.changes += np.abs(g - self.buf[-1]) > self.level
+        self.buf.append(g)
+        h = self.hold
+        if len(self.buf) < 2 * h:
+            return
+        a, b = np.stack(self.buf[:h]), np.stack(self.buf[h:])
+        jump = np.abs(b[0] - a[-1]) > self.level
+        if jump.any():
+            quiet = (a.max(0) - a.min(0) < 10) & (b.max(0) - b.min(0) < 10)
+            self.steps += jump & quiet
+        self.buf.pop(0)
+
+    def roi(self, min_steps: int = 30, purity: float = 0.5) -> list[float] | None:
+        import cv2
+
+        if self.steps is None or self.steps.max() < min_steps:
+            return None
+        c = self.steps
+        ok = (c >= min_steps) & (c >= 0.5 * c.max()) & (c >= purity * np.maximum(self.changes, 1))
+        if not ok.any():
+            return None
+        H, W = c.shape
+        # Los números de los dos equipos están separados: se juntan los píxeles cercanos.
+        near = cv2.dilate(ok.astype(np.uint8), np.ones((max(3, H // 30), max(3, W // 10)), np.uint8))
+        _, lab = cv2.connectedComponents(near)
+        best = np.unravel_index(np.argmax(np.where(ok, c, 0)), c.shape)
+        ys, xs = np.nonzero(ok & (lab == lab[best]))
+        x0, x1, y0, y1 = xs.min() / W, (xs.max() + 1) / W, ys.min() / H, (ys.max() + 1) / H
+        if x1 - x0 > 0.4 or y1 - y0 > 0.2:
+            return None
+        return [round(float(max(0.0, x0 - 0.03)), 4), round(float(max(0.0, y0 - 0.025)), 4),
+                round(float(min(1.0, x1 + 0.03)), 4), round(float(min(1.0, y1 + 0.025)), 4)]
+
+
 def scoreboard_changes(
     video_path: str | Path,
     roi: Roi,
