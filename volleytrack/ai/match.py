@@ -262,7 +262,7 @@ def interpret_match(
     winners = [None if w is None else w if n == "A" else OTHER[w] for w, n in zip(winners, near)]
     if sides is not None:
         sides[:] = near
-    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []), forms, profile)
+    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []), forms, profile, winners)
     if profile:
         # valoraciones como las pone este entrenador en la misma situación
         from .profile import grade_context

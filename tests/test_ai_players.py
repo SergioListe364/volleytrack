@@ -26,8 +26,9 @@ def test_attribute_players_follows_rotation():
     n = attribute_players([(1, r1), (1, r2), (1, r3)], LINEUP, PLAYERS)
     assert n == 5
     assert r1[0]["player_id"] == 1
-    # rally 2: seguimos en rotación 0 (recibimos). P5 = 5, colocador = 1, P4 = 4
-    assert r2[1]["player_id"] == 5 and r2[2]["player_id"] == 1 and r2[3]["player_id"] == 4
+    # rally 2: seguimos en rotación 0 (recibimos). P5 = 5, colocador = 1; el ataque por 4 lo hace
+    # el receptor delantero (2), que tras el cambio juega en 4 aunque su posición de rotación sea P2
+    assert r2[1]["player_id"] == 5 and r2[2]["player_id"] == 1 and r2[3]["player_id"] == 2
     assert r3[0]["player_id"] == 2
     assert all("player_id" not in a for a in r1[1:])  # al rival no se le asigna
 

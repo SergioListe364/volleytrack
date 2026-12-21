@@ -366,13 +366,20 @@ class Sim:
                         contacts.append(Contact(t, team, "E", setter, tuple(p)))
                         fr = front_row(team)
                         zone = int(self.rng.choice([4, 4, 3, 2])) if self.chance(0.88) else 0
-                        if zone and fr[zone] != setter:
-                            hitter = fr[zone]
+                        # tras el cambio cada uno ataca desde su puesto: receptor por 4,
+                        # central por 3 y opuesto por 2 (no desde su posición de rotación)
+                        want = {4: "Receptor", 3: "Central", 2: "Opuesto"}.get(zone)
+                        by_role = [pid for pid in fr.values() if pid != setter and want and ROLES[pid % 100].startswith(want)]
+                        if zone and (by_role or fr[zone] != setter):
+                            hitter = by_role[0] if by_role else fr[zone]
                             hx = FRONT_X[zone] + self.u(-0.5, 0.5)
                             hy = 10.3 + self.u(0.0, 0.8)
                         else:
-                            hitter = next(pid for pid in back_row(team).values() if pid != setter)
-                            hx, hy = 4.5 + self.u(-1.5, 1.5), 12.3 + self.u(0, 0.8)  # ataque desde zaguera
+                            back = [pid for pid in back_row(team).values() if pid != setter]
+                            opp = [pid for pid in back if ROLES[pid % 100].startswith("Opuesto")]
+                            hitter = opp[0] if opp else next((pid for pid in back if ROLES[pid % 100].startswith("Receptor")), back[0])
+                            hx = (7.0 if opp else 4.5) + self.u(-1.0, 1.0)
+                            hy = 12.3 + self.u(0, 0.8)  # ataque desde zaguera (1 el opuesto, 6 el receptor)
                         hx, hy = to_team(team, hx, hy)
                         p1 = np.array([hx, hy, self.u(2.8, 3.2)])
                         v0, T = self.fly(p, p1, self.u(0.9, 1.4), crosses=False)
