@@ -99,12 +99,20 @@ def attribute_players(
     players: Sequence[dict[str, Any]],
     substitutions: Sequence[dict[str, Any]] | None = None,
     formations: Sequence[dict[int, tuple[float, float]]] | None = None,
+    profile: Any = None,
 ) -> int:
     """Rellena ``player_id`` en las acciones de nuestro equipo. Devuelve cuántas asignó.
 
     ``rallies`` es la lista ordenada de (set, acciones del rally).
     ``lineups`` va por número de set: {"positions": [P1..P6], "serving_first": "A"|"B"}.
+    ``profile`` (``profile.Profile``) es lo aprendido de los partidos revisados del
+    equipo: en qué puesto suele estar quien recibe, defiende, ataca… en cada rotación.
     """
+    import math
+
+    from .profile import is_libero, setter_slot
+
+    libero = next((p["id"] for p in players if is_libero(p)), None)
     by_id = {p["id"]: p for p in players}
     setters = {p["id"] for p in players if any(w in (p.get("position") or "").lower() for w in SETTER_WORDS)}
     assigned = 0
@@ -135,12 +143,32 @@ def attribute_players(
         # quién es quién por cómo estaban colocados antes del saque, y luego seguidos
         form = formations[k_rally] if formations and k_rally < len(formations) else None
         slot_of = slots_from_formation(form, serving[set_no] == "A") if form else {}
+        ss = setter_slot(on_court, by_id)
         for a in acts:
             if a["team"] != "A" or a.get("player_id"):
                 continue
             pid, conf = None, 0.0
+            probs = profile.slot_probs(a["skill"], ss) if profile and a["skill"] != "S" else None
             if a["skill"] == "S":
                 pid, conf = position_at(positions, rot, 1), 0.9
+            elif probs:
+                # lo aprendido del equipo, con lo que se ve en el vídeo como prueba
+                seen = slot_of.get(a["link"]) if a.get("link") is not None else None
+                near = slot_for(a.get("x0"), a.get("y0"))
+                score = {}
+                for slot, pr in probs.items():
+                    if slot == "L" and libero is None:
+                        continue
+                    sc = math.log(pr)
+                    if seen is not None and str(seen) == slot:
+                        sc += math.log(4.0)
+                    if near is not None and str(near) == slot:
+                        sc += math.log(1.7)
+                    score[slot] = sc
+                total = sum(math.exp(v) for v in score.values())
+                slot = max(score, key=score.get)
+                pid = libero if slot == "L" else position_at(positions, rot, int(slot))
+                conf = round(math.exp(score[slot]) / total, 2)
             elif a.get("link") is not None and a["link"] in slot_of:
                 pid, conf = position_at(positions, rot, slot_of[a["link"]]), 0.8
             elif a["skill"] == "E" and setter is not None:

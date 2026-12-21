@@ -216,10 +216,13 @@ def analyse_match(
     }
     players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
     subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
+    from .profile import learn
+
+    profile = learn(db, match["team_id"], exclude_match=match_id)  # lo aprendido de los partidos ya revisados
     sides: list[str] = []
     rally_acts, winners, n_players = interpret_match(prepared, court, lineups, players, subs,
                                                      result=result, sides=sides,
-                                                     points=[seg.point for seg in segments])
+                                                     points=[seg.point for seg in segments], profile=profile)
     # Mapas de presencia: los equipos cambian de campo, y se guardan vistos desde nuestro campo.
     for seen, near in zip(rally_people, sides):
         for u, v in seen:

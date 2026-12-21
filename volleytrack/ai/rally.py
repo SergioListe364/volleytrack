@@ -428,7 +428,7 @@ def decode(cands: Sequence[Candidate], *, serving_prior: float = 0.0, beam: int 
                 near_net = c.court is not None and abs(c.court[1] - 0.5) < 0.15
                 if st.count in (2, 3) and gap < 0.45 and near_net and (c.height is None or c.height < 0.35):
                     # bloqueo justo después de un ataque
-                    new.append(_State(st.score + emit + 0.3 + skill_fit(c, 4), team, 4, c.t, st.path + [(i, team, 4)], st.virtual_serve))
+                    new.append(_State(st.score + emit - 1.0 + skill_fit(c, 4), team, 4, c.t, st.path + [(i, team, 4)], st.virtual_serve))
                     pen = -1.5
                 else:
                     pen = 0.0

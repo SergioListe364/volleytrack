@@ -206,6 +206,7 @@ def interpret_match(
     result: Sequence[Sequence[int]] | None = None,
     sides: list[str] | None = None,
     points: Sequence[str | None] | None = None,
+    profile: Any = None,
 ) -> tuple[list[tuple[int, list[dict]]], list[str | None], int]:
     """Lee todos los rallies de un partido.
 
@@ -261,7 +262,17 @@ def interpret_match(
     winners = [None if w is None else w if n == "A" else OTHER[w] for w, n in zip(winners, near)]
     if sides is not None:
         sides[:] = near
-    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []), forms)
+    n_players = attribute_players(rally_acts, lineups, players, list(substitutions or []), forms, profile)
+    if profile:
+        # valoraciones como las pone este entrenador en la misma situación
+        from .profile import grade_context
+
+        for (_, acts), w in zip(rally_acts, winners):
+            for k, a in enumerate(acts):
+                if a["team"] == "A" and a["grade"] == "!":
+                    g = profile.best_grade(grade_context(acts, k, None if w is None else w == "A"))
+                    if g:
+                        a["grade"] = g
     for _, acts in rally_acts:
         for a in acts:
             a.pop("winner_hint", None)
