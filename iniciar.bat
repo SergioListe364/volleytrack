@@ -43,7 +43,7 @@ if not exist "%VENV%" (
   "%VENV%\Scripts\python" -m pip install -r requirements.txt
   copy /y requirements.txt "%VENV%\requisitos.txt" >nul
   echo.
-  echo Para la IA completa (detectar jugadores), cierra VolleyTrack y ejecuta instalar-ia.bat
+  echo Para la IA completa ^(detectar jugadores^), cierra VolleyTrack y ejecuta instalar-ia.bat
 )
 rem Si cambian las dependencias (por ejemplo al actualizar la app), se instalan las nuevas.
 fc /b requirements.txt "%VENV%\requisitos.txt" >nul 2>nul
