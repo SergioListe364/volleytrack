@@ -25,7 +25,21 @@ except Exception:
 if os.path.exists(os.path.join("build", "yt-dlp.exe")):
     binaries.append((os.path.join("build", "yt-dlp.exe"), "bin"))
 
-for pkg in ("ultralytics", "imageio_ffmpeg", "webview", "uvicorn", "clr_loader", "pythonnet"):
+# torchvision carga sus operaciones en C++ (nms, que usa YOLO) de _C_stable.pyd; el hook de
+# PyInstaller solo busca _C, así que se añaden a mano todas sus librerías.
+try:
+    import glob
+
+    import torchvision
+
+    tv_dir = os.path.dirname(torchvision.__file__)
+    for lib in glob.glob(os.path.join(tv_dir, "*.pyd")) + glob.glob(os.path.join(tv_dir, "*.dll")) \
+            + glob.glob(os.path.join(tv_dir, "*.so")):
+        binaries.append((lib, "torchvision"))
+except ImportError:
+    print("AVISO: no está torchvision; la IA no funcionará dentro del programa")
+
+for pkg in ("ultralytics", "torchvision", "imageio_ffmpeg", "webview", "uvicorn", "clr_loader", "pythonnet"):
     try:
         d, b, h = collect_all(pkg)
     except Exception:

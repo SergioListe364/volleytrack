@@ -51,6 +51,13 @@ jobs:
           if (-not $ok) { Get-Content "$env:RUNNER_TEMP\datos\registro.txt" -ErrorAction SilentlyContinue; exit 1 }
           if (-not $r.yolo) { Write-Error "La IA (YOLO) no está dentro del programa"; exit 1 }
           if (-not $r.ffmpeg) { Write-Error "ffmpeg no está dentro del programa"; exit 1 }
+      - name: Probar la IA dentro del programa
+        shell: pwsh
+        run: |
+          $env:VOLLEYTRACK_DATA = "$env:RUNNER_TEMP\datos-ia"
+          $p = Start-Process dist\VolleyTrack\VolleyTrack.exe -ArgumentList "--prueba-ia" -PassThru -Wait
+          Get-Content "$env:RUNNER_TEMP\datos-ia\registro.txt"
+          if ($p.ExitCode -ne 0) { Write-Error "La IA no funciona dentro del programa"; exit 1 }
       - name: Comprimir
         shell: pwsh
         run: Compress-Archive -Path dist\VolleyTrack -DestinationPath VolleyTrack-windows.zip

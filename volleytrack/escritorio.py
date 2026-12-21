@@ -76,12 +76,36 @@ def main(argv: list[str] | None = None) -> None:
     # Que la IA (ultralytics) no intente instalar ni descargar nada por su cuenta.
     os.environ.setdefault("YOLO_OFFLINE", "1")
     _registro(datos)
+    if "--prueba-ia" in (sys.argv[1:] if argv is None else argv):
+        raise SystemExit(prueba_ia())
     try:
         _arrancar(datos)
     except Exception:
         traceback.print_exc()
         _aviso("VolleyTrack no ha podido arrancar.\n\nMira el archivo registro.txt en:\n" + str(datos))
         raise SystemExit(1)
+
+
+def prueba_ia() -> int:
+    """Comprueba que la IA funciona de verdad dentro del programa (``VolleyTrack.exe --prueba-ia``).
+
+    Pasa un fotograma por YOLO, incluida la supresión de duplicados (nms de torchvision),
+    que es lo que falla si al .exe le falta alguna librería. Escribe el resultado en registro.txt.
+    """
+    try:
+        import numpy as np
+
+        from .ai.detection import YoloDetector
+
+        frame = np.full((720, 1280, 3), 120, dtype=np.uint8)
+        det = YoloDetector()
+        det(0.0, frame)
+        print("PRUEBA IA OK")
+        return 0
+    except Exception:
+        traceback.print_exc()
+        print("PRUEBA IA FALLA")
+        return 1
 
 
 def _arrancar(datos: Path) -> None:
