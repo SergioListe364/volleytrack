@@ -222,3 +222,18 @@ def test_substitutions_change_the_server(client):
     assert rallies[0]["server"] == "#1 J1" and rallies[1]["server"] == "#20 Suplente"
     sid = m["substitutions"][0]["id"]
     assert client.delete(f"/api/substitutions/{sid}").json()["substitutions"] == []
+
+
+def test_interrupted_jobs_are_marked_on_start(tmp_path):
+    data = tmp_path / "d"
+    app = create_app(data)
+    with TestClient(app) as c:
+        team = c.post("/api/teams", json={"name": "T"}).json()
+        mid = c.post("/api/matches", json={"team_id": team["id"], "opponent": "R"}).json()["id"]
+    db = app.state.db
+    stale = db.insert("jobs", {"match_id": mid, "kind": "analyze", "status": "running", "message": "Rally 3 de 90"})
+    db.close()
+    app2 = create_app(data)
+    job = app2.state.db.one("SELECT * FROM jobs WHERE id = ?", (stale,))
+    assert job["status"] == "error" and "interrump" in job["message"]
+    app2.state.db.close()

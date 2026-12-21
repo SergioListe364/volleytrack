@@ -17,6 +17,13 @@ class JobRunner:
 
     def __init__(self, db: Database):
         self.db = db
+        # Las tareas que estaban a medias cuando se cerró la app ya no las ejecuta nadie:
+        # se marcan como interrumpidas para que se puedan volver a lanzar.
+        self.db.run(
+            "UPDATE jobs SET status='error', message=?, finished_at=datetime('now') "
+            "WHERE status IN ('pending', 'running')",
+            ("Se interrumpió al cerrar VolleyTrack. Vuelve a lanzarlo.",),
+        )
         self.q: queue.Queue[tuple[int, Task]] = queue.Queue()
         self.thread = threading.Thread(target=self._loop, name="volleytrack-jobs", daemon=True)
         self.thread.start()

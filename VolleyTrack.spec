@@ -39,7 +39,7 @@ try:
 except ImportError:
     print("AVISO: no está torchvision; la IA no funcionará dentro del programa")
 
-for pkg in ("ultralytics", "torchvision", "imageio_ffmpeg", "webview", "uvicorn", "clr_loader", "pythonnet"):
+for pkg in ("ultralytics", "torchvision", "onnxruntime", "imageio_ffmpeg", "webview", "uvicorn", "clr_loader", "pythonnet"):
     try:
         d, b, h = collect_all(pkg)
     except Exception:
