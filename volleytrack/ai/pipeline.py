@@ -218,6 +218,26 @@ def analyse_match(
                         seen.append([round(c[0], 3), round(c[1], 3)])
         rally_people.append(seen)
 
+    # 3b) Sin marcador en el vídeo: cada punto empieza con un saque ------------
+    if segments and not any(seg.point for seg in segments):
+        from .rally import group_by_serve, merge_prepared
+        from .rallies import Segment
+
+        groups = group_by_serve([(s.start, s.end, p[1]) for s, p in zip(segments, prepared)])
+        segments = [Segment(segments[g[0]].start, segments[g[-1]].end, max(segments[i].confidence for i in g)) for g in groups]
+        prepared = [(prepared[g[0]][0], merge_prepared([prepared[i][1] for i in g]), prepared[g[0]][2]) for g in groups]
+        ball_tracks = [[p for i in g for p in ball_tracks[i]] for g in groups]
+        rally_people = [[p for i in g for p in rally_people[i]] for g in groups]
+        rally_rows = [{**rally_rows[g[0]], "end_t": rally_rows[g[-1]]["end_t"]} for g in groups]
+        if auto_sets and len(result) > 1:
+            starts = sets_from_result(segments, [sum(r) for r in result if r])
+            if starts:
+                db.update("matches", match_id, {"set_starts": dumps(starts)})
+                set_of = set_for_time(starts)
+                prepared = [(set_of(t), p, t) for _, p, t in prepared]
+                for row in rally_rows:
+                    row["set_number"] = set_of(row["start_t"])
+
     # 4) Lectura de todo el partido: ganadores, segunda lectura y jugadores ----
     lineups = {
         lu["set_number"]: {**lu, "positions": loads(lu["positions"], [])}

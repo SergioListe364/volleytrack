@@ -712,3 +712,43 @@ def analyse(frames: Sequence[FrameDetections], court: Court, *, rally_start: flo
     """Detecciones de un rally → (trayectoria del balón, acciones)."""
     prep = prepare(frames, court)
     return prep.track, interpret(prep, court, rally_start=rally_start, serving_prior=serving_prior)
+
+
+def has_serve(prep: Prepared, min_score: float = 0.5) -> bool:
+    """¿Empieza con un saque claro (alguien detrás de la línea de fondo golpea el balón)?"""
+    return any(c.score >= min_score and max(_serve_fit(c, "A"), _serve_fit(c, "B")) > 0 for c in prep.cands[:3])
+
+
+DROP_NO_SERVE = False  # sin saque y lejos del anterior: se deja como rally aparte
+
+
+def group_by_serve(items: Sequence[tuple[float, float, Prepared]], max_gap: float = 3.0) -> list[list[int]]:
+    """Sin marcador: cada punto empieza con un saque.
+
+    ``items`` son los tramos con movimiento ``(inicio, fin, preparado)`` en orden.
+    Un tramo con saque empieza un rally; uno sin saque es la continuación del
+    anterior si está a menos de ``max_gap`` segundos (la IA partió el rally en una
+    pausa) y, si no, es otra cosa (recoger balones, calentar) y se descarta.
+    Devuelve los grupos de índices que forman cada rally.
+    """
+    groups: list[list[int]] = []
+    last_end = -1e9
+    for i, (start, end, prep) in enumerate(items):
+        if has_serve(prep) or not groups:
+            groups.append([i])
+        elif start - last_end <= max_gap:
+            groups[-1].append(i)
+        elif DROP_NO_SERVE:
+            continue
+        else:
+            groups.append([i])
+        last_end = end
+    return groups
+
+
+def merge_prepared(parts: Sequence[Prepared]) -> Prepared:
+    """Une varios trozos de un mismo rally."""
+    if len(parts) == 1:
+        return parts[0]
+    return Prepared([p for x in parts for p in x.track], [c for x in parts for c in x.cands],
+                    [b for x in parts for b in x.bounces], parts[0].formation, parts[0].formation_far)

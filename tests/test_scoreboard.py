@@ -109,3 +109,19 @@ def test_roi_finder_finds_scoreboard_not_players():
     x0, y0, x1, y1 = f.roi()
     assert x0 < 20 / 160 and x1 > 46 / 160 and y0 < 5 / 90 and y1 > 12 / 90 and y1 < 0.3 and x1 < 0.45
     assert RoiFinder().roi() is None
+
+
+def test_group_by_serve_joins_pieces_without_serve():
+    from volleytrack.ai import rally
+
+    class P:  # preparado de mentira: solo importa si empieza con saque
+        def __init__(self, serve):
+            self.serve = serve
+
+    orig = rally.has_serve
+    rally.has_serve = lambda p: p.serve
+    try:
+        items = [(0, 8, P(True)), (9, 12, P(False)), (30, 38, P(True)), (60, 70, P(False))]
+        assert rally.group_by_serve(items) == [[0, 1], [2], [3]]
+    finally:
+        rally.has_serve = orig
