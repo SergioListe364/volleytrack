@@ -87,6 +87,16 @@ BASE_A = {1: (7.4, 16.0), 2: (7.6, 10.6), 3: (4.5, 10.6), 4: (1.4, 10.6), 5: (1.
 FRONT_X = {4: 1.2, 3: 4.5, 2: 7.8}  # dónde remata cada zona delantera
 
 
+class SwitchedCamera:
+    """La misma cámara con los equipos cambiados de campo (sets pares): se ve el mundo girado."""
+
+    def __init__(self, cam: Camera):
+        self.cam, self.aspect = cam, cam.aspect
+
+    def project(self, x: float, y: float, z: float) -> tuple[float, float] | None:
+        return self.cam.project(9.0 - x, 18.0 - y, z)
+
+
 def mirror(x: float, y: float) -> tuple[float, float]:
     return 9.0 - x, 18.0 - y
 

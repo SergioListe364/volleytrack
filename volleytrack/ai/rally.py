@@ -657,7 +657,8 @@ class Prepared:
     track: list[BallPoint]
     cands: list[Candidate]
     bounces: list[tuple[BallPoint, bool]]
-    formation: dict[int, tuple[float, float]] = field(default_factory=dict)  # nuestros jugadores antes del saque
+    formation: dict[int, tuple[float, float]] = field(default_factory=dict)  # jugadores del campo de cerca antes del saque
+    formation_far: dict[int, tuple[float, float]] = field(default_factory=dict)  # los del campo de lejos
 
 
 def prepare(frames: Sequence[FrameDetections], court: Court) -> Prepared:
@@ -668,9 +669,11 @@ def prepare(frames: Sequence[FrameDetections], court: Court) -> Prepared:
     track = clean_track(frames)
     cands = candidates(frames, track, court)
     form: dict[int, tuple[float, float]] = {}
+    far: dict[int, tuple[float, float]] = {}
     if cands:
         serve = next((c for c in cands[:3] if max(_serve_fit(c, "A"), _serve_fit(c, "B")) > 0), cands[0])
         form = formation(frames, court, serve.t)
+        far = formation(frames, court, serve.t, side="B")
     bounces: list[tuple[BallPoint, bool]] = []
     if cands:
         bounces = find_bounces(track, frames, cands, cands[0].t + 0.5, court)
@@ -678,7 +681,7 @@ def prepare(frames: Sequence[FrameDetections], court: Court) -> Prepared:
         if sure is not None:
             cands = [c for c in cands if c.t < sure.t]
             bounces = [(b, ok) for b, ok in bounces if b.t <= sure.t]
-    return Prepared(track, cands, bounces, form)
+    return Prepared(track, cands, bounces, form, far)
 
 
 def interpret(prep: Prepared, court: Court, *, rally_start: float | None = None, serving_prior: float = 0.0) -> list[dict]:

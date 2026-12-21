@@ -160,6 +160,7 @@ def analyse_match(
     prepared = []
     presence: dict[str, list[list[float]]] = {"A": [], "B": []}
     ball_tracks = []
+    rally_people: list[list[list[float]]] = []
     total = sum(s.duration for s in segments) or 1.0
     done = 0.0
     for k, seg in enumerate(segments):
@@ -194,12 +195,14 @@ def analyse_match(
         )
         ball_tracks.append([[round(p.t, 2), round(p.x, 4), round(p.y, 4)] for p in track if not p.interpolated])
 
+        seen: list[list[float]] = []
         if court.calibrated:
             for fd in frames[:: max(1, int(fps) // 2)]:
                 for person in fd.people:
                     c = court.to_court(*person.feet)
                     if c and Court.inside(c[0], c[1], margin=0.15):
-                        presence["B" if c[1] < 0.5 else "A"].append([round(c[0], 3), round(c[1], 3)])
+                        seen.append([round(c[0], 3), round(c[1], 3)])
+        rally_people.append(seen)
 
     # 4) Lectura de todo el partido: ganadores, segunda lectura y jugadores ----
     lineups = {
@@ -208,7 +211,14 @@ def analyse_match(
     }
     players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
     subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
-    rally_acts, winners, n_players = interpret_match(prepared, court, lineups, players, subs)
+    sides: list[str] = []
+    rally_acts, winners, n_players = interpret_match(prepared, court, lineups, players, subs,
+                                                     result=loads(match.get("result")), sides=sides)
+    # Mapas de presencia: los equipos cambian de campo, y se guardan vistos desde nuestro campo.
+    for seen, near in zip(rally_people, sides):
+        for u, v in seen:
+            ours = (v >= 0.5) == (near == "A")
+            presence["A" if ours else "B"].append([u, v] if near == "A" else [round(1 - u, 3), round(1 - v, 3)])
     for (set_no, acts), row, win in zip(rally_acts, rally_rows, winners):
         row["winner"] = win
         row["serving_team"] = acts[0]["team"] if acts else None

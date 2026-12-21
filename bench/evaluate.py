@@ -22,7 +22,7 @@ from volleytrack.ai.geometry import Court
 from volleytrack.ai.match import interpret_match
 from volleytrack.ai.rally import prepare
 
-from .simulate import CAMERAS, DETECTORS, Match, Sim, detections
+from .simulate import CAMERAS, DETECTORS, Match, Sim, SwitchedCamera, detections
 
 MATCH_TOL = 0.3  # segundos para dar por bueno un toque
 
@@ -112,7 +112,7 @@ def match_events(gt, pred):
     return out
 
 
-def run_match(match: Match, detector: str, seed: int = 0) -> Score:
+def run_match(match: Match, detector: str, seed: int = 0, switch: bool = True) -> Score:
     rng = np.random.default_rng(seed + 1000)
     det = DETECTORS[detector]
     court = Court(match.camera.corners())
@@ -120,7 +120,9 @@ def run_match(match: Match, detector: str, seed: int = 0) -> Score:
     for r in match.rallies:
         start = r.contacts[0].t - float(rng.uniform(1.0, 2.5))
         end = r.end + float(rng.uniform(-0.5, 0.5))
-        frames = detections(r, match.camera, det, rng, start=start, end=end)
+        # los equipos cambian de campo en cada set: en los pares la cámara ve al rival cerca
+        cam = SwitchedCamera(match.camera) if switch and r.set_number % 2 == 0 else match.camera
+        frames = detections(r, cam, det, rng, start=start, end=end)
         prepared.append((r.set_number, prepare(frames, court), start))
     rally_acts, winners, _ = interpret_match(prepared, court, match.lineups, match.players, [])
     sc = Score()
@@ -161,7 +163,7 @@ def run_match(match: Match, detector: str, seed: int = 0) -> Score:
     return sc
 
 
-def evaluate(cameras, detectors, matches: int = 2, level: float = 0.5, seed: int = 0, verbose=False) -> dict:
+def evaluate(cameras, detectors, matches: int = 2, level: float = 0.5, seed: int = 0, verbose=False, switch=True) -> dict:
     results = {}
     for cam_name in cameras:
         for det_name in detectors:
@@ -169,7 +171,7 @@ def evaluate(cameras, detectors, matches: int = 2, level: float = 0.5, seed: int
             for m in range(matches):
                 sim = Sim(seed=seed + m, level=level)
                 match = sim.play_match(CAMERAS[cam_name])
-                total.add(run_match(match, det_name, seed=seed + m))
+                total.add(run_match(match, det_name, seed=seed + m, switch=switch))
             results[(cam_name, det_name)] = total
             if verbose:
                 print(cam_name, det_name, json.dumps(total.summary(), ensure_ascii=False))
@@ -184,8 +186,9 @@ def main(argv=None):
     ap.add_argument("--nivel", type=float, default=0.5)
     ap.add_argument("--semilla", type=int, default=0)
     ap.add_argument("--confusion", action="store_true")
+    ap.add_argument("--sin-cambio-de-campo", action="store_true", help="los equipos no cambian de campo entre sets (como antes)")
     a = ap.parse_args(argv)
-    res = evaluate(a.camara or list(CAMERAS), a.detector or list(DETECTORS), a.partidos, a.nivel, a.semilla, verbose=True)
+    res = evaluate(a.camara or list(CAMERAS), a.detector or list(DETECTORS), a.partidos, a.nivel, a.semilla, verbose=True, switch=not a.sin_cambio_de_campo)
     if a.confusion:
         for key, sc in res.items():
             print(key)
