@@ -163,6 +163,7 @@ class SubstitutionIn(BaseModel):
 class LineupIn(BaseModel):
     positions: list[Optional[int]] = Field(min_length=6, max_length=6)
     serving_first: Team = "A"
+    libero: Optional[int] = None  # si hay varios líberos, el que juega este set
 
 
 class VideoPathIn(BaseModel):
@@ -557,10 +558,10 @@ def create_app(data: Path | None = None, *, lan: bool = False, port: int = 8765)
     def put_lineup(match_id: int, set_number: int, body: LineupIn) -> dict[str, Any]:
         match_or_404(match_id)
         db.run(
-            "INSERT INTO lineups (match_id, set_number, positions, serving_first) VALUES (?, ?, ?, ?)"
+            "INSERT INTO lineups (match_id, set_number, positions, serving_first, libero) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(match_id, set_number) DO UPDATE SET positions = excluded.positions,"
-            " serving_first = excluded.serving_first",
-            (match_id, set_number, dumps(body.positions), body.serving_first),
+            " serving_first = excluded.serving_first, libero = excluded.libero",
+            (match_id, set_number, dumps(body.positions), body.serving_first, body.libero),
         )
         return get_match(match_id)
 

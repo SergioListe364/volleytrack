@@ -879,12 +879,14 @@ export async function matchView(root, id, initialTab) {
         <div class="lineup">
           ${[4, 3, 2, 5, 6, 1].map((pos) => `<label>P${pos}<select data-pos="${pos - 1}"><option value="">—</option>${players().map((p) => `<option value="${p.id}" ${p.id === l.positions[pos - 1] ? "selected" : ""}>${esc(playerName(p))}</option>`).join("")}</select></label>`).join("")}
         </div>
+        ${players().filter((p) => /l[íi]bero/i.test(p.position || "")).length > 1 ? `<div class="row"><label>Líbero <select id="lu-libero"><option value="">— el de la plantilla</option>${players().filter((p) => /l[íi]bero/i.test(p.position || "")).map((p) => `<option value="${p.id}" ${p.id === l.libero ? "selected" : ""}>${esc(playerName(p))}</option>`).join("")}</select></label></div>` : ""}
         <div class="row"><label>Saca primero <select id="lu-serve"><option value="A" ${l.serving_first === "A" ? "selected" : ""}>Nosotros</option><option value="B" ${l.serving_first === "B" ? "selected" : ""}>Rival</option></select></label>
         <button class="btn small" id="lu-save">Guardar</button>
         <button class="btn small ghost" id="lu-copy" title="Usar la misma en todos los sets sin alineación">Copiar a todos</button></div>`;
       const read = () => ({
         positions: [...side.querySelectorAll("[data-pos]")].sort((a, b) => a.dataset.pos - b.dataset.pos).map((s) => (s.value ? Number(s.value) : null)),
         serving_first: side.querySelector("#lu-serve").value,
+        libero: side.querySelector("#lu-libero")?.value ? Number(side.querySelector("#lu-libero").value) : null,
       });
       side.querySelector("#lu-save").addEventListener("click", async () => {
         S.match = await api(`/api/matches/${S.id}/lineups/${setNo}`, { method: "PUT", body: read() });

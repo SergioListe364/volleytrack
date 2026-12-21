@@ -225,6 +225,16 @@ def analyse_match(
     }
     players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
     subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
+    # Líbero de cada set sin indicar: el que sale en las acciones ya revisadas de ese set.
+    from .profile import is_libero
+
+    liberos = {p["id"] for p in players if is_libero(p)}
+    if len(liberos) > 1:
+        for s, lu in lineups.items():
+            if not lu.get("libero"):
+                seen = db.all("SELECT player_id, COUNT(*) n FROM events WHERE match_id = ? AND set_number = ? AND status = 'confirmed'"
+                              " AND player_id IS NOT NULL GROUP BY player_id ORDER BY n DESC", (match_id, s))
+                lu["libero"] = next((r["player_id"] for r in seen if r["player_id"] in liberos), None)
     from .profile import learn
 
     profile = learn(db, match["team_id"], exclude_match=match_id)  # lo aprendido de los partidos ya revisados

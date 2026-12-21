@@ -64,3 +64,14 @@ def test_reconcile_winners_uses_next_serve():
     assert r1[-1]["grade"] == "#" and rally_winner(r1) == "B"
     assert r2[0]["grade"] == "="  # saque fallado: luego saca A
     assert r3[-1]["grade"] == "=" and r3[0]["grade"] == "#" and rally_winner(r3) == "A"
+
+
+def test_libero_of_the_set():
+    players = PLAYERS + [{"id": 8, "position": "Líbero"}, {"id": 9, "position": "Líbero"}]
+    lineups = {1: {**LINEUP[1], "serving_first": "B"}, 2: {**LINEUP[1], "serving_first": "B", "libero": 9}}
+    got = []
+    for s in (1, 2):
+        r = [act("B", "S"), act("A", "R", x=0.3, y=0.9)]
+        attribute_players([(s, r)], lineups, players)
+        got.append(r[1].get("player_id"))
+    assert got == [8, 9]  # la recepción es del líbero; en el set 2 juega el otro

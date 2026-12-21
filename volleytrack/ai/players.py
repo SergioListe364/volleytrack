@@ -190,6 +190,7 @@ def attribute_players(
         lu = lineups.get(set_no)
         if not lu or len(lu.get("positions") or []) < 6:
             continue
+        lib = lu.get("libero") or libero  # el líbero de este set, si se indicó
         positions = _positions_with_subs(lu["positions"], list(substitutions or []), set_no, acts[0].get("t", 0.0) if acts else 0.0)
         first_of_set = set_no not in rotation
         if first_of_set:
@@ -217,8 +218,8 @@ def attribute_players(
         cands = []
         for k, pid in enumerate(on_court, 1):
             front = k in (2, 3, 4)
-            if libero is not None and not front and roles[pid] == "M" and not (k == 1 and serving[set_no] == "A"):
-                cands.append((libero, "L", False))
+            if lib is not None and not front and roles[pid] == "M" and not (k == 1 and serving[set_no] == "A"):
+                cands.append((lib, "L", False))
             else:
                 cands.append((pid, roles[pid], front))
         slot_pid = {k: c[0] for k, c in enumerate(cands, 1)}
@@ -244,7 +245,7 @@ def attribute_players(
                     if seen is not None and seen == k:
                         score[cid] += math.log(25.0)  # seguido desde el saque: la mejor prueba
                     if probs:
-                        key = "L" if cid == libero else str(k)
+                        key = "L" if cid == lib else str(k)
                         score[cid] += math.log(probs.get(key, 0.02) * 7)
                 total = sum(math.exp(v) for v in score.values())
                 pid = max(score, key=score.get)
@@ -255,7 +256,7 @@ def attribute_players(
                 near = slot_for(a.get("x0"), a.get("y0"))
                 score = {}
                 for slot, pr in probs.items():
-                    if slot == "L" and libero is None:
+                    if slot == "L" and lib is None:
                         continue
                     sc = math.log(pr)
                     if seen is not None and str(seen) == slot:
@@ -265,7 +266,7 @@ def attribute_players(
                     score[slot] = sc
                 total = sum(math.exp(v) for v in score.values())
                 slot = max(score, key=score.get)
-                pid = libero if slot == "L" else position_at(positions, rot, int(slot))
+                pid = lib if slot == "L" else position_at(positions, rot, int(slot))
                 conf = round(math.exp(score[slot]) / total, 2)
             elif a.get("link") is not None and a["link"] in slot_of:
                 pid, conf = position_at(positions, rot, slot_of[a["link"]]), 0.8

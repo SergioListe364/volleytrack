@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS lineups (
     set_number INTEGER NOT NULL,
     positions TEXT NOT NULL,           -- JSON: [player_id P1, P2, ..., P6]
     serving_first TEXT NOT NULL DEFAULT 'A',  -- 'A' nosotros, 'B' rival
+    libero INTEGER,                    -- líbero de este set (si el equipo tiene varios)
     PRIMARY KEY (match_id, set_number)
 );
 
@@ -168,7 +169,8 @@ class Database:
         "matches": {
             "live_start": "REAL", "result": "TEXT", "venue": "TEXT", "home": "INTEGER",
             "match_start": "REAL", "match_end": "REAL", "scoreboard_roi": "TEXT",
-        }
+        },
+        "lineups": {"libero": "INTEGER"},
     }
 
     def _migrate(self) -> None:
