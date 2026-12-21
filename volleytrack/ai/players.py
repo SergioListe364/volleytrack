@@ -79,6 +79,9 @@ ROLE_PRIOR = {
 }
 
 
+NO_ZONE: tuple = ("R",)  # en recepción el sitio dice poco: líbero y receptores se reparten el fondo
+
+
 def role_scores(candidates: Sequence[tuple[Any, str, bool]], skill: str, zone: int | None,
                 setter_touched: bool = False) -> dict[Any, float]:
     """Log-probabilidad de cada jugador ``(id, puesto, delantero)`` para un toque."""
@@ -92,7 +95,7 @@ def role_scores(candidates: Sequence[tuple[Any, str, bool]], skill: str, zone: i
             # el colocador hizo el primer toque: coloca otro (líbero u opuesto, normalmente)
             w = {"S": 0.05, "L": 3.0, "O": 2.0}.get(role, 0.8)
         sc = math.log(w)
-        if zone is not None and skill != "E":
+        if zone is not None and skill not in ("E",) + NO_ZONE:
             pz = play_zone(role, front, skill)
             zx, zy = ZONE_XY[zone]
             px, py = ZONE_XY[int(pz)]
