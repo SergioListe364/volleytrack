@@ -51,13 +51,32 @@ def yolo_available() -> bool:
         return False
 
 
+def model_path(name: str) -> str:
+    """Busca los pesos del modelo dentro del programa (VolleyTrack.exe los trae) antes que fuera.
+
+    Si no están en ningún sitio, se devuelve el nombre tal cual y ``ultralytics``
+    los descarga la primera vez.
+    """
+    from pathlib import Path
+
+    from ..sistema import carpeta_programa, recursos
+
+    if os.path.isabs(name) or os.path.isfile(name):
+        return name
+    for base in (recursos(), carpeta_programa()):
+        cand = Path(base) / name
+        if cand.is_file():
+            return str(cand)
+    return name
+
+
 class YoloDetector:
     name = "yolo"
 
     def __init__(self, model: str | None = None, imgsz: int = 960, conf: float = 0.15):
         from ultralytics import YOLO
 
-        self.model = YOLO(model or os.environ.get("VOLLEYTRACK_YOLO", "yolo11n.pt"))
+        self.model = YOLO(model_path(model or os.environ.get("VOLLEYTRACK_YOLO", "yolo11n.pt")))
         self.imgsz = imgsz
         self.conf = conf
 

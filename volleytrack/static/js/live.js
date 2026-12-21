@@ -1,4 +1,4 @@
-// Modo En directo: apuntar el partido desde el móvil, sin vídeo.
+// Modo En directo: apuntar el partido sin vídeo.
 // Se toca dorsal → fundamento → valoración. Las acciones que acaban el punto
 // (#/= en saque, ataque o bloqueo, o cualquier error) suman el punto solas.
 import { api, esc, toast, fmtTime, SKILLS, GRADES } from "./util.js";

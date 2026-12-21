@@ -11,46 +11,44 @@ Pensado para entrenadores de equipos pequeños que no pueden pagar Hudl, Balltim
 - **Vídeo de cada estadística**: pulsa un número (por ejemplo, los ataques fallados de la 9) y la app te enseña esas jugadas;
   con un botón creas un MP4 con todas ellas.
 - **Compartir sin servidores**: el informe es un único archivo HTML que se abre en cualquier móvil (WhatsApp, correo,
-  o PDF desde el navegador). Opcionalmente, publícalo gratis en GitHub Pages con un enlace.
+  o PDF). Opcionalmente, publícalo gratis en GitHub Pages con un enlace.
 - **Temporada**: acumulado de todos los partidos y tendencias.
-- **Web en PC y móvil**: se usa en el navegador del ordenador y también desde el móvil por la wifi
-  (con un código QR).
-- **En directo**: apunta el partido desde el móvil en la banda, sin vídeo, con botones grandes.
+- **Programa de Windows** (`VolleyTrack.exe`): se abre en su propia ventana, sin navegador, y funciona sin internet.
+  La IA viene dentro y se ejecuta en tu ordenador.
+- **En directo**: apunta el partido sin vídeo, con botones grandes.
 
 Todo se guarda en la carpeta `datos/` (una base de datos SQLite y tus vídeos). No se sube nada a internet salvo
 que tú publiques un informe.
 
 ## Instalación y uso (Windows)
 
-1. Instala **Python 3.10 o superior** desde <https://www.python.org/downloads/> y marca
-   **«Add python.exe to PATH»** durante la instalación.
-2. Descarga este repositorio (botón verde *Code → Download ZIP*) y descomprímelo.
-3. Haz doble clic en **`iniciar.bat`**. La primera vez tarda unos minutos en preparar todo.
-   Se abrirá el navegador en <http://127.0.0.1:8765>.
-4. (Opcional, recomendado) Para la IA completa que detecta jugadores, haz doble clic en **`instalar-ia.bat`**
-   (descarga 1-2 GB). Sin ella la IA detecta rallies y sigue el balón solo por movimiento.
+### Programa (recomendado)
 
+1. Descarga `VolleyTrack-windows.zip` de la última versión en
+   [Releases](https://github.com/SergioListe364/volleytrack/releases) y descomprímelo donde quieras
+   (también vale un disco externo).
+2. Abre **`VolleyTrack.exe`**. No hace falta instalar Python ni nada más: la ventana del programa usa
+   WebView2, que ya viene con Windows 10 y 11.
+
+Tus datos se guardan en la carpeta `datos`, junto a `VolleyTrack.exe`. Para hacer copia de seguridad o
+llevarlos a otro PC, copia esa carpeta. Si algo falla al abrir, mira `datos\registro.txt`.
+
+### Crear el programa tú mismo
+
+Con Python 3.10 o superior instalado, haz doble clic en **`crear-exe.bat`**. Prepara todo (la primera vez descarga
+1-2 GB), crea el programa en la carpeta `programa` y pone un acceso directo **VolleyTrack** en el escritorio.
+Vuelve a ejecutarlo después de actualizar el código; los datos no se tocan. Si `programa` está dentro de la
+carpeta del proyecto, usa los datos que ya tenías en `datos`.
+
+### Desde el código (para desarrollar)
+
+`iniciar.bat` prepara un entorno de Python por ordenador (`.venv-NOMBRE_DEL_PC`) y abre la misma ventana.
+`instalar-ia.bat` añade la IA completa a ese entorno. Con `iniciar.bat --navegador` se abre en el navegador.
 En macOS o Linux: `./iniciar.sh`.
-
-Puedes llevar la carpeta en un disco externo y usarla en varios ordenadores: cada PC prepara su propio
-entorno de Python (`.venv-NOMBRE_DEL_PC`) la primera vez que abres `iniciar.bat` en él. Si quieres la IA
-completa en ese PC, ejecuta también `instalar-ia.bat` (con la app cerrada).
-
-La app se abre en una pestaña de tu navegador. Si prefieres una ventana aparte, sin pestañas,
-arráncala con `iniciar.bat --ventana`.
-
-### Usarla desde el móvil
-
-1. En el ordenador, abre la app con **`iniciar-con-movil.bat`** (si Windows pregunta por el firewall, permite
-   las redes privadas).
-2. Ve a *Ajustes → Conectar el móvil* y escanea el código QR con el móvil, conectado a la **misma wifi**.
-3. En el móvil: *Añadir a pantalla de inicio* (Android: menú ⋮ · iPhone: botón Compartir) para tenerla como app.
-
-El código QR lleva una clave: sin ella nadie más de la red puede entrar. Todo sigue guardándose en el ordenador.
 
 ### Modo En directo
 
-Para apuntar un partido sin vídeo desde la banda: crea el partido con **En directo**, pulsa *Empezar* y, en cada
+Para apuntar un partido sin vídeo (por ejemplo, con el portátil en la banda): crea el partido con **En directo**, pulsa *Empezar* y, en cada
 jugada, toca dorsal → fundamento → valoración. Las acciones que acaban el punto (ace, punto de ataque o bloqueo,
 errores) suman el punto solas; si el rally acaba de otra forma, pulsa *+1* en el equipo que lo gana.
 
@@ -66,7 +64,7 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
 1. **Equipo**: crea tu equipo y la plantilla con los dorsales.
 2. **Partido**: crea el partido y carga el vídeo: pega el **enlace de YouTube** y la app lo descarga
    (hasta 1080p), o elige un archivo del ordenador. Descarga solo vídeos que tengas derecho a usar,
-   como los de tu propio equipo. Si el navegador no puede reproducirlo (por ejemplo vídeos HEVC
+   como los de tu propio equipo. Si no se puede reproducir (por ejemplo vídeos HEVC
    de iPhone), la app te ofrece convertirlo.
 3. **Ajustes del partido**:
    - *Calibrar el campo*: marca las 4 esquinas en el vídeo. La IA lo necesita para saber de qué equipo es cada toque.
@@ -155,7 +153,7 @@ Lo publicado lo puede ver cualquiera con el enlace.
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest          # pruebas (incluye un vídeo sintético para la IA)
-.venv/bin/python -m volleytrack     # arranca en http://127.0.0.1:8765
+.venv/bin/python -m volleytrack     # abre la ventana del programa (--navegador: en el navegador)
 ```
 
 Estructura:

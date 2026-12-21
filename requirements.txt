@@ -5,6 +5,7 @@ python-multipart>=0.0.9
 numpy>=1.26
 opencv-python-headless>=4.9
 imageio-ffmpeg>=0.5
-qrcode>=7.4
 yt-dlp[default]>=2025.11
 deno>=2.0
+# Ventana del programa (en Windows usa WebView2, el motor de Edge)
+pywebview>=5.3

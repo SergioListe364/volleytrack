@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Sequence
 
+from .sistema import sin_ventana
+
 
 def ffmpeg_exe() -> str | None:
     exe = shutil.which("ffmpeg")
@@ -58,14 +60,14 @@ def make_clip(
                 "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "44100",
                 "-vf", "scale='min(1280,iw)':-2", str(part),
             ]
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, **sin_ventana())
             parts.append(part)
             progress((i + 1) / (len(windows) + 1), f"Cortando jugada {i + 1} de {len(windows)}…")
         listing = Path(tmp) / "lista.txt"
         listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
         subprocess.run(
             [exe, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(output)],
-            check=True,
+            check=True, **sin_ventana(),
         )
     return output
 
@@ -78,6 +80,6 @@ def transcode(video: str | Path, output: str | Path) -> Path:
     subprocess.run(
         [exe, "-y", "-loglevel", "error", "-i", str(video), "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
          "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", str(output)],
-        check=True,
+        check=True, **sin_ventana(),
     )
     return Path(output)

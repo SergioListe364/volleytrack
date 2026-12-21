@@ -154,22 +154,6 @@ def test_ai_pipeline_on_synthetic_video(client, tmp_path):
     assert client.get(job["message"]).status_code == 200
 
 
-def test_lan_guard_requires_token(tmp_path):
-    app = create_app(tmp_path / "d", lan=True)
-    with TestClient(app, client=("192.168.1.50", 5000)) as phone:
-        assert phone.get("/").status_code == 401
-        assert phone.get("/api/teams").status_code == 401
-    with TestClient(app) as pc:
-        url = pc.get("/api/network").json()["url"]
-        token = url.split("acceso=")[1]
-    with TestClient(app, client=("192.168.1.50", 5000)) as phone:
-        r = phone.get(f"/?acceso={token}", follow_redirects=False)
-        assert r.status_code == 303 and "vt_acceso" in r.headers["set-cookie"]
-        phone.cookies.set("vt_acceso", token)
-        assert phone.get("/api/teams").status_code == 200
-        assert phone.post("/api/network/regenerate").status_code == 403
-
-
 def test_live_mode(client):
     team, ids, match = setup_match(client)
     mid = match["id"]

@@ -93,23 +93,6 @@ export async function pollJob(jobId, onUpdate) {
   }
 }
 
-// ---- Instalar como app (PC y móvil) -------------------------------------------
-let installPrompt = null;
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  installPrompt = e;
-  document.querySelectorAll("[data-install]").forEach((b) => (b.hidden = false));
-});
-export function canInstall() { return !!installPrompt; }
-export async function install() {
-  if (!installPrompt) return false;
-  installPrompt.prompt();
-  await installPrompt.userChoice;
-  installPrompt = null;
-  document.querySelectorAll("[data-install]").forEach((b) => (b.hidden = true));
-  return true;
-}
-
 export function initials(name) {
   return String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 }
