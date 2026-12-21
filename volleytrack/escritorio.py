@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .sistema import carpeta_programa, empaquetado
+from .sistema import carpeta_programa, empaquetado, sin_ahorro_de_energia
 
 TITULO = "VolleyTrack"
 
@@ -76,6 +76,7 @@ def main(argv: list[str] | None = None) -> None:
     # Que la IA (ultralytics) no intente instalar ni descargar nada por su cuenta.
     os.environ.setdefault("YOLO_OFFLINE", "1")
     _registro(datos)
+    sin_ahorro_de_energia()
     if "--prueba-ia" in (sys.argv[1:] if argv is None else argv):
         raise SystemExit(prueba_ia())
     try:

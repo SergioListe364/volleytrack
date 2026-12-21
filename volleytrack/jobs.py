@@ -8,6 +8,7 @@ import traceback
 from typing import Any, Callable
 
 from .db import Database
+from .sistema import mantener_despierto
 
 Task = Callable[[Callable[[float, str], None]], str]
 
@@ -58,6 +59,7 @@ class JobRunner:
                 self.db.update("jobs", job_id, {"progress": round(float(p), 3), "message": msg})
 
             self.db.update("jobs", job_id, {"status": "running", "message": "Empezando…"})
+            mantener_despierto(True)
             try:
                 message = task(progress)
                 self.db.run(
@@ -71,4 +73,5 @@ class JobRunner:
                     (f"Error: {exc}", job_id),
                 )
             finally:
+                mantener_despierto(False)
                 self.q.task_done()
