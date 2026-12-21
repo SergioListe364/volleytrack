@@ -46,12 +46,26 @@ def project(h: np.ndarray, pts: np.ndarray | Sequence[Sequence[float]]) -> np.nd
     return res[:, :2] / res[:, 2:3]
 
 
+def _court_corners(img: np.ndarray) -> np.ndarray:
+    """Esquinas del campo a las que van las marcadas, sin dar la vuelta al campo.
+
+    «Izquierda» y «derecha» se marcan como se ven en la pantalla. Si nuestro fondo
+    queda arriba en el vídeo (estamos en el campo de lejos), marcar así daría un
+    campo en espejo: la izquierda de nuestros jugadores saldría a la derecha. Se
+    nota porque las esquinas se recorren al revés en la imagen; entonces se cambia
+    izquierda por derecha para que la zona 4 siga siendo la izquierda de verdad.
+    """
+    x, y = img[:, 0], img[:, 1]
+    area = float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    return COURT_CORNERS if area >= 0 else COURT_CORNERS[[1, 0, 3, 2]]
+
+
 class Court:
     """Proyección imagen → campo a partir de las 4 esquinas normalizadas."""
 
     def __init__(self, corners: Sequence[Sequence[float]] | None):
         self.corners = np.asarray(corners, dtype=float) if corners else None
-        self.h = homography(self.corners) if corners else None
+        self.h = homography(self.corners, _court_corners(self.corners)) if corners else None
         self.h_inv = np.linalg.inv(self.h) if self.h is not None else None
 
     @property
