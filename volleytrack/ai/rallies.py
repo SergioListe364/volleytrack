@@ -18,6 +18,7 @@ class Segment:
     start: float
     end: float
     confidence: float
+    point: str | None = None  # lado del marcador que cambió al acabar ("L"/"R"), si se sabe
 
     @property
     def duration(self) -> float:
@@ -179,6 +180,35 @@ def detect_pauses(
         elif gap >= pause_gap:
             out.append(Pause(prev.end, nxt.start, "pausa"))
     return out
+
+
+def sets_from_result(segments: list[Segment], totals: list[int], *, min_gap: float = 45.0) -> list[float] | None:
+    """Dónde empieza cada set (desde el 2.º) sabiendo cuántos puntos tuvo cada uno.
+
+    Se eligen los huecos entre rallies que mejor reparten los rallies en sets del
+    tamaño del resultado, prefiriendo los huecos largos (el descanso entre sets).
+    """
+    from itertools import combinations
+
+    n = len(totals)
+    if n < 2 or len(segments) < n:
+        return None
+    gaps = [(segments[i + 1].start - segments[i].end, i) for i in range(len(segments) - 1)]
+    cand = sorted([g for g in gaps if g[0] >= min_gap], reverse=True)[:16]
+    cand = sorted(i for _, i in cand)
+    if len(cand) < n - 1:
+        return None
+    gap_of = dict((i, g) for g, i in gaps)
+    longest = max(gap_of[i] for i in cand)
+    best = None
+    for cut in combinations(cand, n - 1):
+        bounds = [0, *[i + 1 for i in cut], len(segments)]
+        sizes = [b - a for a, b in zip(bounds, bounds[1:])]
+        err = sum(abs(x - t) / max(t, 1) for x, t in zip(sizes, totals))
+        score = err - 0.5 * sum(gap_of[i] / longest for i in cut) / (n - 1)
+        if best is None or score < best[0]:
+            best = (score, cut)
+    return [round(segments[i + 1].start - 1.0, 2) for i in best[1]]
 
 
 def trim_warmup(

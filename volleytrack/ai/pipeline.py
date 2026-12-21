@@ -23,7 +23,7 @@ import numpy as np
 
 from ..db import Database, dumps, loads
 from .geometry import Court
-from .rallies import detect_pauses, motion_signal, segment_rallies, trim_warmup
+from .rallies import detect_pauses, motion_signal, segment_rallies, sets_from_result, trim_warmup
 from .scoreboard import align_with_scoreboard, scoreboard_changes
 from .match import interpret_match
 from .rally import prepare as prepare_rally
@@ -135,15 +135,20 @@ def analyse_match(
             progress=lambda f: progress(0.23 + 0.07 * f, "Mirando el marcador…"),
         )
         segments, sb_start, sb_end = align_with_scoreboard(segments, changes)
-        bounds["changes"] = changes
+        bounds["changes"] = [t for t, _ in changes]
+        bounds["sides"] = [side for _, side in changes]
         if sb_start is not None:
             bounds.update(start=round(sb_start, 2), end=round(sb_end, 2), source="marcador")
 
     pauses = detect_pauses(segments)
     # Si el entrenador no ha marcado dónde empieza cada set, lo deducimos de los descansos largos.
     auto_sets = not loads(match.get("set_starts"), [])
+    result = loads(match.get("result")) or []
     if auto_sets:
-        starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
+        # con el resultado se sabe cuántos puntos tiene cada set: se reparten los rallies
+        starts = sets_from_result(segments, [sum(r) for r in result if r]) if len(result) > 1 else None
+        if not starts:
+            starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
         if starts:
             db.update("matches", match_id, {"set_starts": dumps(starts)})
             set_of = set_for_time(starts)
@@ -213,7 +218,8 @@ def analyse_match(
     subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
     sides: list[str] = []
     rally_acts, winners, n_players = interpret_match(prepared, court, lineups, players, subs,
-                                                     result=loads(match.get("result")), sides=sides)
+                                                     result=result, sides=sides,
+                                                     points=[seg.point for seg in segments])
     # Mapas de presencia: los equipos cambian de campo, y se guardan vistos desde nuestro campo.
     for seen, near in zip(rally_people, sides):
         for u, v in seen:

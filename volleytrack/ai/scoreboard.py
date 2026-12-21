@@ -24,7 +24,7 @@ from .rallies import Segment
 Roi = Sequence[float]  # [x0, y0, x1, y1] en 0-1
 
 
-def crop(frame: np.ndarray, roi: Roi, size: tuple[int, int] = (96, 48)) -> np.ndarray:
+def crop(frame: np.ndarray, roi: Roi, size: tuple[int, int] = (192, 48)) -> np.ndarray:
     import cv2
 
     h, w = frame.shape[:2]
@@ -47,11 +47,17 @@ def changed_fraction(a: np.ndarray, b: np.ndarray, level: int = 40) -> float:
 def detect_changes(
     samples: Sequence[tuple[float, np.ndarray]],
     *,
-    min_fraction: float = 0.02,
+    min_fraction: float = 0.005,
     stable_samples: int = 2,
     revert_seconds: float = 8.0,
-) -> list[float]:
-    """Momentos en que el recuadro pasa de un estado estable a otro distinto."""
+    with_side: bool = False,
+) -> list:
+    """Momentos en que el recuadro pasa de un estado estable a otro distinto.
+
+    Con ``with_side`` devuelve ``(segundo, lado)``: ``"L"`` o ``"R"`` según en qué
+    mitad del recuadro está lo que cambió (en un marcador cada equipo tiene sus
+    puntos a un lado), o ``None`` si cambian los dos (empieza un set).
+    """
     if not samples:
         return []
     stable = samples[0][1]
@@ -74,7 +80,21 @@ def detect_changes(
                 history.append((candidate[0], stable, img))
             stable = img
             candidate, count = None, 0
-    return [round(h[0], 2) for h in history]
+    if not with_side:
+        return [round(h[0], 2) for h in history]
+    return [(round(t, 2), changed_side(a, b)) for t, a, b in history]
+
+
+def changed_side(a: np.ndarray, b: np.ndarray, level: int = 40) -> str | None:
+    """En qué mitad (izquierda/derecha) está casi todo lo que cambia entre dos imágenes."""
+    diff = np.abs(a.astype(np.int16) - b.astype(np.int16)) > level
+    cols = diff.sum(axis=0).astype(float)
+    total = cols.sum()
+    if total <= 0:
+        return None
+    half = len(cols) // 2
+    left = cols[:half].sum() / total
+    return "L" if left > 0.6 else "R" if left < 0.4 else None
 
 
 def scoreboard_changes(
@@ -86,7 +106,8 @@ def scoreboard_changes(
     sample_fps: float = 2.0,
     progress: Callable[[float], None] = lambda f: None,
     duration: float | None = None,
-) -> list[float]:
+) -> list[tuple[float, str | None]]:
+    """Cambios del marcador: ``[(segundo, lado que cambia)]`` (ver ``detect_changes``)."""
     from .video import iter_frames
 
     samples = []
@@ -94,12 +115,12 @@ def scoreboard_changes(
         samples.append((t, crop(frame, roi)))
         if duration:
             progress(min((t - start) / max(duration, 1e-6), 1.0))
-    return detect_changes(samples)
+    return detect_changes(samples, with_side=True)
 
 
 def align_with_scoreboard(
     segments: list[Segment],
-    changes: Sequence[float],
+    changes: Sequence[float] | Sequence[tuple[float, str | None]],
     *,
     look_back: float = 25.0,
     default_length: float = 10.0,
@@ -113,15 +134,20 @@ def align_with_scoreboard(
       (la IA no lo vio), se crea uno.
     * Lo que pasa antes del primer punto (salvo ese primer rally) o después
       del último es calentamiento o final: se descarta.
-    * Los rallies que no terminan en un cambio del marcador pierden confianza
-      (pueden ser balones muertos o repeticiones).
+    * Entre dos cambios del marcador solo hay un rally: lo demás que la IA vio
+      ahí (recoger el balón, celebrar, un tiempo muerto) se descarta, y si el
+      rally se le partió en dos trozos seguidos, se unen.
+    * Cada rally guarda en ``point`` en qué lado del marcador cambió el punto
+      (``"L"``/``"R"``): dice qué equipo lo ganó.
     """
     if not changes:
         return segments, None, None
-    changes = sorted(changes)
+    pairs = sorted((c, None) if isinstance(c, (int, float)) else (float(c[0]), c[1]) for c in changes)
+    changes = [c for c, _ in pairs]
     out: list[Segment] = []
     used: set[int] = set()
-    for c in changes:
+    prev_c = -1e9
+    for c, side in pairs:
         best = None
         for i, s in enumerate(segments):
             if i in used or s.end > c + 3 or s.end < c - look_back:
@@ -131,14 +157,19 @@ def align_with_scoreboard(
         if best is not None:
             used.add(best)
             s = segments[best]
-            out.append(Segment(s.start, min(s.end, c + 1.0), min(1.0, s.confidence + 0.2)))
+            start = s.start
+            # trozos del mismo rally justo antes (la IA lo partió en una pausa corta)
+            for i in range(best - 1, -1, -1):
+                p = segments[i]
+                if i in used or p.end < prev_c or start - p.end > 3.0:
+                    break
+                used.add(i)
+                start = p.start
+            out.append(Segment(start, min(s.end, c + 1.0), min(1.0, s.confidence + 0.2), side))
         else:
-            out.append(Segment(max(0.0, c - default_length), c, 0.35))
+            out.append(Segment(max(0.0, c - default_length, prev_c), c, 0.35, side))
+        prev_c = c
     match_start = min(s.start for s in out)
     match_end = max(changes) + 2.0
-    for i, s in enumerate(segments):
-        if i in used or s.start < match_start or s.start > match_end:
-            continue
-        out.append(Segment(s.start, s.end, round(s.confidence * 0.5, 2)))
     out.sort(key=lambda s: s.start)
     return out, match_start, match_end

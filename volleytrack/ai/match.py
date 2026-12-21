@@ -121,23 +121,24 @@ def orient(
     winners: Sequence[str | None],
     result: Sequence[Sequence[int]] | None = None,
     lineups: dict[int, dict[str, Any]] | None = None,
-) -> dict[int, str]:
+    points: Sequence[str | None] | None = None,
+) -> tuple[dict[int, str], dict[str, str]]:
     """Qué equipo (``A`` nosotros) está en el campo de cerca al empezar cada set.
 
     ``rally_acts`` y ``winners`` usan ``A`` = campo de cerca. Los equipos cambian de
-    campo en cada set, así que basta con decidir el primero: se elige lo que mejor
-    cuadra con el resultado de cada set y con quién saca primero en la alineación.
+    campo en cada set, así que basta con decidir el primero. Pruebas: el resultado
+    de cada set, quién saca primero según la alineación y, si hay marcador en el
+    vídeo, de qué lado del marcador sube cada punto (``points``: ``"L"``/``"R"``).
+    Devuelve también qué equipo es cada lado del marcador (``{"L": "A", "R": "B"}``).
     """
     sets = sorted({s for s, _ in rally_acts})
     if not sets:
-        return {}
+        return {}, {}
     lineups = lineups or {}
-    tally: dict[int, list[int]] = {}
+    points = list(points or [None] * len(rally_acts))
+    has_points = any(points)
     first_serve: dict[int, tuple[str, float]] = {}
-    for (s, acts), w in zip(rally_acts, winners):
-        t = tally.setdefault(s, [0, 0])
-        if w:
-            t[0 if w == "A" else 1] += 1
+    for s, acts in rally_acts:
         if s not in first_serve:
             if acts and acts[0]["skill"] == "S":
                 seen = acts[0].get("serve_seen", True) and acts[0].get("serve_fit", 0.0) > 0
@@ -145,14 +146,30 @@ def orient(
             else:
                 first_serve[s] = ("", 0.0)
 
-    def cost(start: str) -> float:
+    def cost(start: str, lmap: dict[str, str]) -> float:
         c = 0.0
+        tally: dict[int, list[int]] = {}
+        prev_team: tuple[int, str] | None = None
+        for k, ((s, acts), w, pt) in enumerate(zip(rally_acts, winners, points)):
+            near = start if s % 2 == 1 else OTHER[start]
+            ai = None if w is None else (w if near == "A" else OTHER[w])
+            team = lmap.get(pt) if pt else None
+            if team and ai:
+                c += 0.5 * (team != ai)  # el marcador contra lo que leyó la IA
+            # quien saca es quien ganó el punto anterior: contra el saque que vio la IA
+            if prev_team and prev_team[0] == s and acts and acts[0]["skill"] == "S":
+                served = acts[0]["team"] if near == "A" else OTHER[acts[0]["team"]]
+                c += 1.0 * (served != prev_team[1])
+            final = team or ai
+            prev_team = (s, team) if team else None
+            if final:
+                t = tally.setdefault(s, [0, 0])
+                t[0 if final == "A" else 1] += 1
         for s in sets:
             near = start if s % 2 == 1 else OTHER[start]
-            near_pts, far_pts = tally.get(s, [0, 0])
-            us, them = (near_pts, far_pts) if near == "A" else (far_pts, near_pts)
             if result and s - 1 < len(result) and result[s - 1]:
-                c += abs(us - result[s - 1][0]) + abs(them - result[s - 1][1])
+                us, them = tally.get(s, [0, 0])
+                c += 2.0 * (abs(us - result[s - 1][0]) + abs(them - result[s - 1][1]))
             team, weight = first_serve.get(s, ("", 0.0))
             want = (lineups.get(s) or {}).get("serving_first")
             if team and want:
@@ -160,8 +177,10 @@ def orient(
                 c += 0.0 if real == want else weight
         return c
 
-    start = "A" if cost("A") <= cost("B") else "B"
-    return {s: start if s % 2 == 1 else OTHER[start] for s in sets}
+    maps = [{"L": "A", "R": "B"}, {"L": "B", "R": "A"}] if has_points else [{}]
+    best = min(((cost(st, m), st, m) for st in ("A", "B") for m in maps), key=lambda x: x[0])
+    _, start, lmap = best
+    return {s: start if s % 2 == 1 else OTHER[start] for s in sets}, lmap
 
 
 def to_teams(acts: list[dict], near: str) -> None:
@@ -186,6 +205,7 @@ def interpret_match(
     substitutions: Sequence[dict[str, Any]] | None = None,
     result: Sequence[Sequence[int]] | None = None,
     sides: list[str] | None = None,
+    points: Sequence[str | None] | None = None,
 ) -> tuple[list[tuple[int, list[dict]]], list[str | None], int]:
     """Lee todos los rallies de un partido.
 
@@ -194,13 +214,28 @@ def interpret_match(
     el ganador de cada uno y cuántas acciones tienen jugador, todo con ``A`` =
     nuestro equipo. ``result`` es el resultado de cada set ``[[nuestros, suyos], …]``
     si se conoce. En ``sides`` (si se pasa una lista) se deja qué equipo estaba
-    en el campo de cerca en cada rally.
+    en el campo de cerca en cada rally. ``points`` es, para cada rally, el lado del
+    marcador del vídeo que subió al acabar (``"L"``/``"R"``/``None``): manda sobre
+    lo que lea la IA del propio rally.
     """
+
+    def with_scoreboard(rally_acts, winners):
+        start_near, lmap = orient(rally_acts, winners, result, lineups, points)
+        if not lmap:
+            return start_near, list(winners)
+        out = list(winners)
+        same = near_teams(rally_acts, winners)
+        for k, ((s, _), pt, keep) in enumerate(zip(rally_acts, points or [], same)):
+            team = lmap.get(pt) if pt else None
+            if team:
+                near = start_near.get(s, "A") if keep else OTHER[start_near.get(s, "A")]
+                out[k] = team if near == "A" else OTHER[team]
+        return start_near, out
+
     lineups = lineups or {}
     # 1.ª lectura, sin saber quién saca (``A`` = campo de cerca hasta el final)
     rally_acts = [(s, interpret(prep, court, rally_start=t0)) for s, prep, t0 in prepared]
-    winners = decide_winners(rally_acts)
-    start_near = orient(rally_acts, winners, result, lineups)
+    start_near, winners = with_scoreboard(rally_acts, decide_winners(rally_acts))
     # 2.ª lectura: quién saca sale del punto anterior
     second = []
     for k, (s, prep, t0) in enumerate(prepared):
@@ -214,8 +249,7 @@ def interpret_match(
             prior = 2.5 if first == "A" else -2.5
         second.append((s, interpret(prep, court, rally_start=t0, serving_prior=prior)))
     rally_acts = second
-    winners = decide_winners(rally_acts)
-    start_near = orient(rally_acts, winners, result, lineups)
+    start_near, winners = with_scoreboard(rally_acts, decide_winners(rally_acts))
     same = near_teams(rally_acts, winners)
     near = [start_near.get(s, "A") if keep else OTHER[start_near.get(s, "A")] for (s, _), keep in zip(rally_acts, same)]
     forms = []

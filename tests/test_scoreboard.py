@@ -30,10 +30,24 @@ def test_trim_warmup():
 def test_align_with_scoreboard_adds_missed_and_drops_outside():
     segs = [Segment(10, 20, 0.6), Segment(40, 45, 0.6), Segment(200, 210, 0.6)]
     out, start, end = align_with_scoreboard(segs, [22, 100])
-    # nada termina justo antes del cambio de los 100 s: se crea el rally que la IA no vio
-    assert [(s.start, s.end) for s in out] == [(10, 20), (40, 45), (90, 100)]
-    assert out[1].confidence < 0.5  # sin cambio de marcador detrás: poco fiable
+    # nada termina justo antes del cambio de los 100 s: se crea el rally que la IA no vio;
+    # el de los 40 s no acaba en un punto (entre dos cambios solo hay un rally): fuera
+    assert [(s.start, s.end) for s in out] == [(10, 20), (90, 100)]
     assert start == 10 and end == 102  # el de los 200 s queda fuera del partido
+
+
+def test_align_joins_split_rally_and_keeps_side():
+    segs = [Segment(10, 14, 0.6), Segment(15.5, 20, 0.6), Segment(30, 40, 0.6)]
+    out, _, _ = align_with_scoreboard(segs, [(22, "L"), (43, "R")])
+    assert [(s.start, s.end, s.point) for s in out] == [(10, 20, "L"), (30, 40, "R")]
+
+
+def test_detect_changes_side():
+    a = np.zeros((48, 96), np.uint8)
+    b = a.copy(); b[10:30, 10:20] = 255  # cambia la izquierda
+    c = b.copy(); c[10:30, 70:80] = 255  # y luego la derecha
+    seq = [(0, a), (0.5, a), (1, b), (1.5, b), (2, b), (5, c), (5.5, c), (6, c)]
+    assert detect_changes(seq, with_side=True) == [(1, "L"), (5, "R")]
 
 
 def test_pipeline_skips_warmup_and_uses_scoreboard(tmp_path):
