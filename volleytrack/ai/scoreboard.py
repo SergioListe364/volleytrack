@@ -47,8 +47,8 @@ def changed_fraction(a: np.ndarray, b: np.ndarray, level: int = 40) -> float:
 def detect_changes(
     samples: Sequence[tuple[float, np.ndarray]],
     *,
-    min_fraction: float = 0.005,
-    stable_samples: int = 2,
+    min_fraction: float = 0.002,  # pasar de 5 a 6 cambia muy pocos píxeles
+    stable_samples: int = 3,
     revert_seconds: float = 8.0,
     with_side: bool = False,
 ) -> list:
@@ -178,6 +178,7 @@ def align_with_scoreboard(
     *,
     look_back: float = 25.0,
     default_length: float = 10.0,
+    lag: float = 0.0,
 ) -> tuple[list[Segment], float | None, float | None]:
     """Ajusta los rallies a los cambios del marcador.
 
@@ -198,30 +199,38 @@ def align_with_scoreboard(
         return segments, None, None
     pairs = sorted((c, None) if isinstance(c, (int, float)) else (float(c[0]), c[1]) for c in changes)
     changes = [c for c, _ in pairs]
+    sided = any(side is not None for _, side in pairs)
     out: list[Segment] = []
     used: set[int] = set()
     prev_c = -1e9
     for c, side in pairs:
+        if sided and side is None and c - prev_c > 90:
+            continue  # tras el descanso el marcador se redibuja antes del primer punto: no es un punto
+        # el rally de este punto empezó después del punto anterior
+        lo = max(prev_c, c - look_back)
         best = None
         for i, s in enumerate(segments):
-            if i in used or s.end > c + 3 or s.end < c - look_back:
+            if i in used or s.end <= lo or s.start >= c:
                 continue
-            if best is None or s.end > segments[best].end:
+            if best is None or min(s.end, c + 3) > min(segments[best].end, c + 3):
                 best = i
         if best is not None:
-            used.add(best)
             s = segments[best]
-            start = s.start
+            if s.end <= c + 3:
+                used.add(best)  # si sigue después, lo que queda puede ser el rally siguiente
+            start = max(s.start, lo)
             # trozos del mismo rally justo antes (la IA lo partió en una pausa corta)
             for i in range(best - 1, -1, -1):
                 p = segments[i]
-                if i in used or p.end < prev_c or start - p.end > 3.0:
+                if i in used or p.end <= lo or start - p.end > 3.0:
                     break
                 used.add(i)
-                start = p.start
-            out.append(Segment(start, min(s.end, c + 1.0), min(1.0, s.confidence + 0.2), side))
+                start = max(p.start, lo)
+            out.append(Segment(start, max(start + 1.0, min(s.end, c - lag)), min(1.0, s.confidence + 0.2), side))
+        elif sided and side is None:
+            continue  # cambian los dos lados y no hubo juego: el marcador se redibuja (inicio de set, tiempo muerto)
         else:
-            out.append(Segment(max(0.0, c - default_length, prev_c), c, 0.35, side))
+            out.append(Segment(max(0.0, c - default_length, prev_c), c - max(lag, 0.0), 0.35, side))
         prev_c = c
     match_start = min(s.start for s in out)
     match_end = max(changes) + 2.0

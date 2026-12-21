@@ -15,8 +15,8 @@ def img(v):
 
 def test_detect_changes_ignores_people_passing():
     seq = [(0, img(0)), (0.5, img(0)), (1, img(1)), (1.5, img(1)), (2, img(1)),
-           (5, img(9)), (5.5, img(9)), (6, img(1)), (6.5, img(1)),  # alguien tapa y se va
-           (10, img(2)), (10.5, img(2))]
+           (5, img(9)), (5.5, img(9)), (5.7, img(9)), (6, img(1)), (6.5, img(1)), (7, img(1)),  # alguien tapa y se va
+           (10, img(2)), (10.5, img(2)), (11, img(2))]
     assert detect_changes(seq) == [1, 10]
 
 
