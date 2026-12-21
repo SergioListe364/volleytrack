@@ -242,7 +242,8 @@ def interpret_match(
     for k, (s, prep, t0) in enumerate(prepared):
         prior = 0.0
         if k > 0 and prepared[k - 1][0] == s and winners[k - 1]:
-            prior = 2.5 if winners[k - 1] == "A" else -2.5
+            sure = 9.0 if points and k - 1 < len(points) and points[k - 1] else 2.5  # lo dijo el marcador
+            prior = sure if winners[k - 1] == "A" else -sure
         elif lineups.get(s, {}).get("serving_first") and (k == 0 or prepared[k - 1][0] != s):
             first = lineups[s]["serving_first"]
             if start_near.get(s, "A") == "B":
