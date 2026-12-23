@@ -278,6 +278,7 @@ def attribute_players(
                     pid, conf = position_at(positions, rot, slot), 0.45
             if pid in by_id:
                 a["player_id"] = pid
+                a["player_confidence"] = round(conf, 2)
                 if conf < 0.9:  # el jugador es una deducción: la confianza no puede subir
                     a["confidence"] = round(min(a.get("confidence") or conf, conf), 2)
                 assigned += 1

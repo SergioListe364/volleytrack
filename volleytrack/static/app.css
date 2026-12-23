@@ -205,6 +205,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .sugg.selected { outline: 2px solid var(--seq-400); background: var(--accent); }
 .sugg select { padding: 4px 5px; font-size: .8rem; border-radius: 7px; }
 .sugg .conf { font: 600 .7rem var(--mono); color: var(--text-secondary); text-align: right; }
+.sugg.dudoso { background: rgba(255, 226, 122, .16); }
+.sugg select.dudoso-jug { outline: 2px solid var(--accent-strong); }
+.review-tools { gap: 8px; margin: 4px 0 6px; }
+.review-tools select { padding: 3px 5px; font-size: .8rem; }
 .lineup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; padding: 10px; background: var(--court); border: 1px solid var(--accent-line); border-radius: 10px; }
 .lineup label { display: grid; gap: 2px; font: 700 .68rem var(--mono); color: var(--text-secondary); }
 .lineup select { font-size: .8rem; padding: 5px; }

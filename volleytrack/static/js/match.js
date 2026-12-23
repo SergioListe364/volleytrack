@@ -657,8 +657,17 @@ export async function matchView(root, id, initialTab) {
 
   // ---------------------------------------------------------------- sugerencias IA
   let jobPolling = false;
+  // Una sugerencia es dudosa si la IA no está segura del toque o de quién lo hizo.
+  const PLAYER_DOUBT = 0.6, TOUCH_DOUBT = 0.5;
+  const doubtfulPlayer = (e) => e.team === "A" && (!e.player_id || (e.player_confidence != null && e.player_confidence < PLAYER_DOUBT));
+  const doubtful = (e) => (e.confidence ?? 1) < TOUCH_DOUBT || doubtfulPlayer(e);
+  const doubtScore = (e) => Math.min(e.confidence ?? 1, e.team === "A" ? (e.player_id ? (e.player_confidence ?? 1) : 0) : 1);
+  const reviewOrder = () => localStorage.getItem("vt_review_order") || "dudosos";
+
   async function renderSuggestions(side) {
     const sugg = S.events.filter((e) => e.status === "suggested");
+    const nDoubt = sugg.filter(doubtful).length;
+    const sure = sugg.filter((e) => !doubtful(e));
     const sRallies = S.rallies.filter((r) => r.status === "suggested");
     const calibrated = !!S.match.court_calibration;
     side.innerHTML = `
@@ -685,6 +694,13 @@ export async function matchView(root, id, initialTab) {
           <h3>Por revisar (${sugg.length})</h3>
           ${sugg.length ? `<div class="row"><button class="btn small" id="accept-all">Aceptar todas</button><button class="btn small danger ghost" id="reject-all">Descartar todas</button></div>` : ""}
         </div>
+        ${sugg.length ? `<div class="row wrap review-tools">
+          <label class="small">Orden <select id="review-order">
+            <option value="dudosos" ${reviewOrder() === "dudosos" ? "selected" : ""}>Primero las dudosas</option>
+            <option value="rallies" ${reviewOrder() === "rallies" ? "selected" : ""}>Por rallies</option></select></label>
+          <span class="small muted">${nDoubt} dudosas · ${sure.length} seguras</span><span class="grow"></span>
+          ${sure.length ? `<button class="btn small" id="accept-sure" title="Acepta las que la IA tiene claras (toque y jugador) y deja las dudosas para que las mires">Aceptar las seguras (${sure.length})</button>` : ""}
+        </div>` : ""}
         <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Corrige el dorsal si la IA se equivoca." : "No hay sugerencias pendientes."}</p>
         <div id="sugg-list" class="sugg-list"></div>
       </div>`;
@@ -704,6 +720,16 @@ export async function matchView(root, id, initialTab) {
       for (const r of sRallies) await api(`/api/rallies/${r.id}`, { method: "PUT", body: { status: "confirmed" } });
       await refresh();
     });
+    side.querySelector("#review-order")?.addEventListener("change", (e) => {
+      localStorage.setItem("vt_review_order", e.target.value);
+      S.reviewIdx = 0;
+      renderSide();
+    });
+    side.querySelector("#accept-sure")?.addEventListener("click", async () => {
+      await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", ids: sure.map((e) => e.id) } });
+      toast(`${sure.length} acciones aceptadas. Quedan ${nDoubt} dudosas por mirar.`, "info", 6000);
+      await refresh();
+    });
     side.querySelector("#reject-all")?.addEventListener("click", async () => {
       if (!confirm("¿Descartar todas las sugerencias?")) return;
       await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "delete", all_suggested: true } });
@@ -714,8 +740,14 @@ export async function matchView(root, id, initialTab) {
     const list = side.querySelector("#sugg-list");
     const used = new Set();
     let html = "";
+    if (reviewOrder() === "dudosos" && sugg.length) {
+      const doubts = sugg.filter(doubtful).sort((a, b) => doubtScore(a) - doubtScore(b) || a.t - b.t);
+      if (doubts.length) html += `<div class="rally"><div class="rally-head"><strong>Dudosas (${doubts.length})</strong>
+        <span class="muted small">la IA no está segura del toque o de quién lo hizo</span></div>${doubts.map(suggRow).join("")}</div>`;
+      doubts.forEach((e) => used.add(e.id));
+    }
     for (const r of sRallies) {
-      const evs = sugg.filter((e) => e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5);
+      const evs = sugg.filter((e) => !used.has(e.id) && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5);
       evs.forEach((e) => used.add(e.id));
       html += `<div class="rally" data-rally="${r.id}">
         <div class="rally-head"><button class="icon" data-play="${r.start_t}" data-end="${r.end_t}" title="Ver el rally">▶</button>
@@ -723,7 +755,8 @@ export async function matchView(root, id, initialTab) {
           <span class="muted small">confianza ${Math.round((r.confidence || 0) * 100)} %</span><span class="grow"></span>
           <button class="btn small" data-accept-rally="${r.id}">Aceptar rally</button>
           <button class="btn small ghost" data-del-rally="${r.id}">Descartar</button></div>
-        ${evs.map(suggRow).join("") || `<p class="muted small">Sin toques detectados: añádelos tú en Etiquetar.</p>`}
+        ${evs.map(suggRow).join("") || (S.events.some((e) => e.status !== "suggested" && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5)
+          ? `<p class="muted small">Sus toques ya están revisados.</p>` : `<p class="muted small">Sin toques detectados: añádelos tú en Etiquetar.</p>`)}
       </div>`;
     }
     const loose = sugg.filter((e) => !used.has(e.id));
@@ -749,6 +782,10 @@ export async function matchView(root, id, initialTab) {
         await api(`/api/events/${eid}`, { method: "PUT", body });
         const ev = S.events.find((x) => x.id === eid);
         if (ev) Object.assign(ev, body);
+        if (ev && s.name === "player_id") {
+          ev.player_confidence = null;
+          if (s.value) { s.classList.remove("dudoso-jug"); s.removeAttribute("title"); }
+        }
         if (s.name === "team") renderSide();
       }));
       row.querySelector("[data-ok]").addEventListener("click", () => decide(eid, true));
@@ -762,10 +799,11 @@ export async function matchView(root, id, initialTab) {
     }
   }
   function suggRow(e) {
-    return `<div class="sugg ${e.team === "B" ? "rival" : ""}" data-id="${e.id}" data-t="${e.t}">
+    const dp = doubtfulPlayer(e);
+    return `<div class="sugg ${e.team === "B" ? "rival" : ""} ${doubtful(e) ? "dudoso" : ""}" data-id="${e.id}" data-t="${e.t}">
       <button class="icon mono" data-seek-ev title="Ver">${fmtTime(e.t)}</button>
       <select name="team" aria-label="Equipo"><option value="A" ${e.team === "A" ? "selected" : ""}>Nos.</option><option value="B" ${e.team === "B" ? "selected" : ""}>Rival</option></select>
-      ${e.team === "A" ? `<select name="player_id" aria-label="Jugador"><option value="">Nº?</option>${players().map((p) => `<option value="${p.id}" ${p.id === e.player_id ? "selected" : ""}>${p.number}</option>`).join("")}</select>` : `<span></span>`}
+      ${e.team === "A" ? `<select name="player_id" aria-label="Jugador" ${dp ? `class="dudoso-jug" title="La IA no está segura de quién fue"` : ""}><option value="">Nº?</option>${players().map((p) => `<option value="${p.id}" ${p.id === e.player_id ? "selected" : ""}>${p.number}</option>`).join("")}</select>` : `<span></span>`}
       <select name="skill" aria-label="Fundamento">${Object.entries(SKILLS).map(([k, v]) => `<option value="${k}" ${k === e.skill ? "selected" : ""}>${v}</option>`).join("")}</select>
       <select name="grade" aria-label="Valoración">${Object.keys(GRADES).map((k) => `<option value="${esc(k)}" ${k === e.grade ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
       <span class="conf" title="Confianza de la IA">${Math.round((e.confidence || 0) * 100)}%</span>
