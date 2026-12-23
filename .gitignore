@@ -6,3 +6,6 @@ venv/
 datos/
 *.pt
 .pytest_cache/
+build/
+dist/
+programa/

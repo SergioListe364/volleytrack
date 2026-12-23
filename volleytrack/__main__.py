@@ -1,4 +1,8 @@
-"""Arranque: ``python -m volleytrack`` abre la app en el navegador."""
+"""Arranque desde Python.
+
+``python -m volleytrack`` abre VolleyTrack en su ventana de programa (como VolleyTrack.exe).
+Con ``--navegador`` arranca solo el servidor y lo abre en el navegador (útil para desarrollar).
+"""
 from __future__ import annotations
 
 import argparse
@@ -14,12 +18,9 @@ def main(argv: list[str] | None = None) -> None:
                         help="iniciar (por defecto) o demo para crear el equipo de ejemplo (CV Megatoxos)")
     parser.add_argument("--puerto", type=int, default=int(os.environ.get("VOLLEYTRACK_PORT", 8765)))
     parser.add_argument("--datos", type=Path, default=None, help="carpeta donde guardar los datos")
-    parser.add_argument("--sin-navegador", action="store_true", help="no abrir el navegador")
-    parser.add_argument("--red", action="store_true",
-                        help="permitir entrar desde el móvil por la wifi (con el código QR de Ajustes)")
-    parser.add_argument("--ventana", action="store_true",
-                        help="abrir en una ventana de programa (Edge/Chrome) en vez de en una pestaña del navegador")
-    parser.add_argument("--navegador", action="store_true", help=argparse.SUPPRESS)  # antiguo, ya es lo normal
+    parser.add_argument("--navegador", action="store_true",
+                        help="solo el servidor, abierto en el navegador en vez de en la ventana del programa")
+    parser.add_argument("--sin-navegador", action="store_true", help="con --navegador: no abrir el navegador")
     args = parser.parse_args(argv)
 
     if args.datos:
@@ -37,24 +38,26 @@ def main(argv: list[str] | None = None) -> None:
         db.close()
         return
 
+    if not args.navegador:
+        from .escritorio import main as escritorio
+
+        escritorio()
+        return
+
     import uvicorn
 
     from .app import create_app
 
     from .demo import ensure_example
 
-    app = create_app(lan=args.red, port=args.puerto)
+    app = create_app(port=args.puerto)
     ensure_example(app.state.db)
     url = f"http://127.0.0.1:{args.puerto}/"
     print(f"\n  VolleyTrack está en marcha: {url}\n  Datos en: {app.state.data}")
-    if args.red:
-        from .app import lan_ip
-
-        print(f"  Móvil: conéctate a la misma wifi y escanea el QR de Ajustes (http://{lan_ip()}:{args.puerto}/)")
     print("  Para cerrar, pulsa Ctrl+C o cierra esta ventana.\n")
     if not args.sin_navegador:
-        threading.Timer(1.2, lambda: open_window(url, app_mode=args.ventana)).start()
-    uvicorn.run(app, host="0.0.0.0" if args.red else "127.0.0.1", port=args.puerto, log_level="warning")
+        threading.Timer(1.2, lambda: open_window(url)).start()
+    uvicorn.run(app, host="127.0.0.1", port=args.puerto, log_level="warning")
 
 
 def open_window(url: str, app_mode: bool = False) -> None:

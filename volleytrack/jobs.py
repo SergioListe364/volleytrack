@@ -8,6 +8,7 @@ import traceback
 from typing import Any, Callable
 
 from .db import Database
+from .sistema import mantener_despierto
 
 Task = Callable[[Callable[[float, str], None]], str]
 
@@ -17,6 +18,13 @@ class JobRunner:
 
     def __init__(self, db: Database):
         self.db = db
+        # Las tareas que estaban a medias cuando se cerró la app ya no las ejecuta nadie:
+        # se marcan como interrumpidas para que se puedan volver a lanzar.
+        self.db.run(
+            "UPDATE jobs SET status='error', message=?, finished_at=datetime('now') "
+            "WHERE status IN ('pending', 'running')",
+            ("Se interrumpió al cerrar VolleyTrack. Vuelve a lanzarlo.",),
+        )
         self.q: queue.Queue[tuple[int, Task]] = queue.Queue()
         self.thread = threading.Thread(target=self._loop, name="volleytrack-jobs", daemon=True)
         self.thread.start()
@@ -51,6 +59,7 @@ class JobRunner:
                 self.db.update("jobs", job_id, {"progress": round(float(p), 3), "message": msg})
 
             self.db.update("jobs", job_id, {"status": "running", "message": "Empezando…"})
+            mantener_despierto(True)
             try:
                 message = task(progress)
                 self.db.run(
@@ -64,4 +73,5 @@ class JobRunner:
                     (f"Error: {exc}", job_id),
                 )
             finally:
+                mantener_despierto(False)
                 self.q.task_done()
