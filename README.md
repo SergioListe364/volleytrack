@@ -32,6 +32,10 @@ que tú publiques un informe.
 
 En macOS o Linux: `./iniciar.sh`.
 
+Puedes llevar la carpeta en un disco externo y usarla en varios ordenadores: cada PC prepara su propio
+entorno de Python (`.venv-NOMBRE_DEL_PC`) la primera vez que abres `iniciar.bat` en él. Si quieres la IA
+completa en ese PC, ejecuta también `instalar-ia.bat` (con la app cerrada).
+
 La app se abre en una pestaña de tu navegador. Si prefieres una ventana aparte, sin pestañas,
 arráncala con `iniciar.bat --ventana`.
 
