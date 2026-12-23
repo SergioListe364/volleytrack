@@ -75,3 +75,12 @@ def test_libero_of_the_set():
         attribute_players([(s, r)], lineups, players)
         got.append(r[1].get("player_id"))
     assert got == [8, 9]  # la recepción es del líbero; en el set 2 juega el otro
+
+
+def test_player_confidence_is_kept_apart():
+    r = [act("B", "S"), act("A", "R", x=0.1, y=0.95), act("A", "E", x=0.6, y=0.55)]
+    attribute_players([(1, r)], LINEUP, PLAYERS)
+    for a in r[1:]:
+        assert 0 < a["player_confidence"] <= 1
+        assert a["confidence"] <= 0.6  # la del toque no sube
+    assert "player_confidence" not in r[0]

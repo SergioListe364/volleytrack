@@ -237,3 +237,16 @@ def test_interrupted_jobs_are_marked_on_start(tmp_path):
     job = app2.state.db.one("SELECT * FROM jobs WHERE id = ?", (stale,))
     assert job["status"] == "error" and "interrump" in job["message"]
     app2.state.db.close()
+
+
+def test_choosing_the_player_clears_the_ai_doubt(client):
+    team, ids, match = setup_match(client)
+    mid = match["id"]
+    db = client.app_state.db
+    eid = db.insert("events", {"match_id": mid, "t": 3.0, "team": "A", "skill": "R", "grade": "+",
+                               "player_id": ids[4], "source": "ai", "status": "suggested",
+                               "confidence": 0.7, "player_confidence": 0.3})
+    ev = next(e for e in client.get(f"/api/matches/{mid}/events").json() if e["id"] == eid)
+    assert ev["player_confidence"] == 0.3
+    ev = client.put(f"/api/events/{eid}", json={"player_id": ids[7]}).json()
+    assert ev["player_id"] == ids[7] and ev["player_confidence"] is None

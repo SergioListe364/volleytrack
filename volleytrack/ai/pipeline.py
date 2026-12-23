@@ -286,9 +286,11 @@ def analyse_match(
             )
         for e in event_rows:
             c.execute(
-                "INSERT INTO events (match_id, set_number, t, team, player_id, skill, grade, x0, y0, x1, y1, source, status, confidence)"
-                " VALUES (:match_id, :set_number, :t, :team, :player_id, :skill, :grade, :x0, :y0, :x1, :y1, :source, :status, :confidence)",
-                {"player_id": None, **e},
+                "INSERT INTO events (match_id, set_number, t, team, player_id, skill, grade, x0, y0, x1, y1, source, status,"
+                " confidence, player_confidence)"
+                " VALUES (:match_id, :set_number, :t, :team, :player_id, :skill, :grade, :x0, :y0, :x1, :y1, :source, :status,"
+                " :confidence, :player_confidence)",
+                {"player_id": None, "player_confidence": None, **e},
             )
         motion_data = {
             "t": [round(float(x), 2) for x in times[::2]],

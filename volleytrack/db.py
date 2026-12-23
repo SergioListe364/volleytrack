@@ -171,6 +171,8 @@ class Database:
             "match_start": "REAL", "match_end": "REAL", "scoreboard_roi": "TEXT",
         },
         "lineups": {"libero": "INTEGER"},
+        # Seguridad de la IA sobre quién hizo la acción (aparte de la del toque).
+        "events": {"player_confidence": "REAL"},
     }
 
     def _migrate(self) -> None:

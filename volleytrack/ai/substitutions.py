@@ -187,13 +187,14 @@ def reattribute(db: Any, match_id: int, set_no: int, since: float) -> int:
         return 0
     for e in redo:
         e["player_id"] = None
+        e["player_confidence"] = None
     # El resto se pasa como copia con un jugador ficticio para que no se rellene.
     groups = [(s, [e if redoable(e) else {**e, "player_id": e["player_id"] or -1} for e in acts]) for s, acts in groups]
     attribute_players(groups, lineups, players, substitutions=subs)
     with db.tx() as c:
         for e in redo:
             c.execute(
-                "UPDATE events SET player_id = ?, confidence = ? WHERE id = ?",
-                (e.get("player_id"), e.get("confidence"), e["id"]),
+                "UPDATE events SET player_id = ?, confidence = ?, player_confidence = ? WHERE id = ?",
+                (e.get("player_id"), e.get("confidence"), e.get("player_confidence"), e["id"]),
             )
     return sum(1 for e in redo if e.get("player_id"))

@@ -588,6 +588,9 @@ def create_app(data: Path | None = None, *, port: int = 8765) -> FastAPI:
         values = {k: v for k, v in body.model_dump(exclude={"clear_player"}).items() if v is not None}
         if body.clear_player or values.get("team") == "B":
             values["player_id"] = None
+        if "player_id" in values:
+            # Lo ha elegido el entrenador: ya no es una duda de la IA.
+            values["player_confidence"] = None
         if "t" in values and "set_number" not in values:
             values["set_number"] = set_for(match_or_404(ev["match_id"]), values["t"])
         db.update("events", event_id, values)
