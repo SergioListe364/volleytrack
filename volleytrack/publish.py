@@ -14,6 +14,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .sistema import sin_ventana
+
 BRANCH = "gh-pages"
 
 
@@ -28,7 +30,7 @@ def pages_url(repo_url: str) -> str | None:
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, **sin_ventana(), text=True)
 
 
 def build_index(folder: Path) -> None:
@@ -56,16 +58,16 @@ def publish(report: Path, repo_url: str, workdir: Path) -> str:
     if not (workdir / ".git").exists():
         if workdir.exists():
             shutil.rmtree(workdir)
-        subprocess.run(["git", "clone", repo_url, str(workdir)], check=True, capture_output=True, text=True)
+        subprocess.run(["git", "clone", repo_url, str(workdir)], check=True, capture_output=True, **sin_ventana(), text=True)
     _git(["fetch", "origin"], workdir)
     remote = subprocess.run(
-        ["git", "ls-remote", "--heads", "origin", BRANCH], cwd=workdir, capture_output=True, text=True
+        ["git", "ls-remote", "--heads", "origin", BRANCH], cwd=workdir, capture_output=True, **sin_ventana(), text=True
     ).stdout.strip()
     if remote:
         _git(["checkout", "-B", BRANCH, f"origin/{BRANCH}"], workdir)
     else:
         _git(["checkout", "--orphan", BRANCH], workdir)
-        subprocess.run(["git", "rm", "-rf", "--quiet", "."], cwd=workdir, capture_output=True)
+        subprocess.run(["git", "rm", "-rf", "--quiet", "."], cwd=workdir, capture_output=True, **sin_ventana())
     (workdir / "informes").mkdir(exist_ok=True)
     shutil.copy2(report, workdir / "informes" / report.name)
     build_index(workdir)
@@ -73,7 +75,7 @@ def publish(report: Path, repo_url: str, workdir: Path) -> str:
     status = _git(["status", "--porcelain"], workdir).stdout.strip()
     if status:
         identity: list[str] = []
-        has_email = subprocess.run(["git", "config", "user.email"], cwd=workdir, capture_output=True, text=True).stdout.strip()
+        has_email = subprocess.run(["git", "config", "user.email"], cwd=workdir, capture_output=True, **sin_ventana(), text=True).stdout.strip()
         if not has_email:  # git sin configurar: firmamos como la app
             identity = ["-c", "user.name=VolleyTrack", "-c", "user.email=volleytrack@users.noreply.github.com"]
         _git([*identity, "commit", "-m", f"Informe {report.stem}"], workdir)

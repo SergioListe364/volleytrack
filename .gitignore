@@ -1,7 +1,11 @@
 __pycache__/
 *.pyc
 .venv/
+.venv-*/
 venv/
 datos/
 *.pt
 .pytest_cache/
+build/
+dist/
+programa/

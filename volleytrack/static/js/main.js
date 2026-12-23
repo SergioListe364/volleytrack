@@ -55,7 +55,7 @@ router();
 
 api("/api/info").then((i) => (document.getElementById("version").textContent = "v" + i.version)).catch(() => {});
 
-// App instalable (PC y móvil). El navegador solo lo permite en conexiones seguras o en localhost.
-if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
-}
+// Antes la app se instalaba como web con un service worker que guardaba copias de los
+// archivos. En el programa de escritorio no hace falta y podría mostrar una versión vieja.
+navigator.serviceWorker?.getRegistrations?.().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
+if (window.caches) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});

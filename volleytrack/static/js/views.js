@@ -31,7 +31,7 @@ function matchRow(m) {
       <div class="actions">
         <a class="btn small" href="#/partido/${m.id}">Analizar</a>
         <a class="btn small ghost" href="#/partido/${m.id}/stats">Estadísticas</a>
-        <a class="btn small yellow" href="#/directo/${m.id}" title="Apuntar en directo desde el móvil">En directo</a>
+        <a class="btn small yellow" href="#/directo/${m.id}" title="Apuntar el partido en directo, sin vídeo">En directo</a>
       </div>
     </div>`;
 }
@@ -61,7 +61,7 @@ export async function homeView(root) {
       <h2 style="margin-top:6px">Empieza en tres pasos</h2>
       <ol>
         <li>Crea tu equipo y añade la plantilla con los dorsales.</li>
-        <li>Crea un partido y carga el vídeo, o apúntalo en directo desde el móvil.</li>
+        <li>Crea un partido y carga el vídeo, o apúntalo en directo.</li>
         <li>Etiqueta o deja que la IA proponga las acciones, revisa y mira las estadísticas.</li>
       </ol>
       <button class="btn yellow" id="demo">Ver el ejemplo: CV Megatoxos</button>
@@ -336,33 +336,11 @@ export function wireExport(root, url) {
 }
 
 export async function settingsView(root) {
-  const [info, settings, net] = await Promise.all([api("/api/info"), api("/api/settings"), api("/api/network")]);
+  const [info, settings] = await Promise.all([api("/api/info"), api("/api/settings")]);
   const ok = (v) => (v ? `<span class="pill ok">✓ Disponible</span>` : `<span class="pill warn">No instalado</span>`);
-  const local = ["127.0.0.1", "localhost"].includes(location.hostname);
   root.innerHTML = `
   <div class="page narrow">
-    <div class="page-head"><div><span class="eyebrow">Ajustes</span><h1>Ajustes y dispositivos</h1></div></div>
-    <section class="card" id="movil">
-      <div class="card-head"><span class="eyebrow">Conectar el móvil</span>${net.lan ? `<span class="pill ok">Wifi activada</span>` : `<span class="pill">Solo este ordenador</span>`}</div>
-      ${!local ? `<p>Ya estás conectado desde otro dispositivo. Para tenerla como app: en Android, menú ⋮ → <em>Añadir a pantalla de inicio</em>;
-        en iPhone, botón Compartir → <em>Añadir a pantalla de inicio</em>.</p>`
-      : net.lan ? `
-        <div class="row wrap" style="align-items:flex-start;gap:20px">
-          <div class="qr">${net.qr_svg || ""}</div>
-          <div class="grow" style="min-width:220px">
-            <ol style="margin-top:0;padding-left:18px">
-              <li>Conecta el móvil a la <strong>misma wifi</strong> que este ordenador.</li>
-              <li>Escanea el código con la cámara del móvil.</li>
-              <li>Para tenerla como app: <em>Añadir a pantalla de inicio</em> (Android: menú ⋮ · iPhone: botón Compartir).</li>
-            </ol>
-            <p class="muted small">El código lleva una clave: sin ella nadie más de la red puede entrar.</p>
-            <button class="btn small ghost" id="regen">Cambiar la clave (desconecta los móviles)</button>
-          </div>
-        </div>` : `
-        <p>Para usar VolleyTrack en el móvil (por ejemplo, el modo <strong>En directo</strong> desde la banda), abre la app con
-        <code>iniciar-con-movil.bat</code> en vez de <code>iniciar.bat</code>. Aparecerá aquí un código QR para escanear.</p>
-        <p class="muted small">Si Windows pregunta por el firewall, permite el acceso en redes privadas.</p>`}
-    </section>
+    <div class="page-head"><div><span class="eyebrow">Ajustes</span><h1>Ajustes</h1></div></div>
     <section class="card">
       <div class="card-head"><span class="eyebrow">Estado de la app</span></div>
       <table class="table">
@@ -370,7 +348,7 @@ export async function settingsView(root) {
         <tr><td>Carpeta de datos</td><td><code>${esc(info.data_dir)}</code></td></tr>
         <tr><td>Lectura de vídeo (OpenCV)</td><td>${ok(info.opencv)}</td></tr>
         <tr><td>IA de detección (YOLO)</td><td>${ok(info.yolo)} ${info.yolo ? "" : `<div class="muted small">Sin YOLO la IA solo detecta rallies y sigue el balón por movimiento.
-          Instálala con <code>instalar-ia.bat</code> (Windows) o <code>pip install -r requirements-ia.txt</code>.</div>`}</td></tr>
+          El programa VolleyTrack.exe ya la trae; si usas la versión de desarrollo, instálala con <code>instalar-ia.bat</code>.</div>`}</td></tr>
         <tr><td>Cortes de vídeo (ffmpeg)</td><td>${ok(info.ffmpeg)}</td></tr>
       </table>
       <p class="muted small">Para hacer copia de seguridad, copia la carpeta de datos entera.</p>
@@ -392,11 +370,6 @@ export async function settingsView(root) {
       <p class="muted small">Ojo: lo que publiques en GitHub Pages lo puede ver cualquiera que tenga el enlace.</p>
     </section>
   </div>`;
-  root.querySelector("#regen")?.addEventListener("click", async () => {
-    if (!confirm("Los móviles conectados tendrán que volver a escanear el código. ¿Seguir?")) return;
-    await api("/api/network/regenerate", { method: "POST" });
-    settingsView(root);
-  });
   root.querySelector("#pages").addEventListener("submit", async (e) => {
     e.preventDefault();
     await api("/api/settings", { method: "PUT", body: Object.fromEntries(new FormData(e.target)) });
@@ -429,10 +402,10 @@ export async function helpView(root) {
       <p>Tras guardar una acción, haz clic en el campo pequeño para marcar dónde cayó el balón (con <kbd>Mayús</kbd>: desde dónde salió). Así se crean los mapas de calor.</p>
     </section>
     <section class="card">
-      <h2>En directo desde el móvil</h2>
-      <p>Sin vídeo: abre el partido en el móvil y pulsa <strong>En directo</strong>. Toca dorsal → fundamento → valoración para
+      <h2>En directo</h2>
+      <p>Sin vídeo: abre el partido y pulsa <strong>En directo</strong>. Toca dorsal → fundamento → valoración para
       cada acción y <strong>Punto nosotros / Punto rival</strong> al acabar cada rally. El marcador, las rotaciones y todas las
-      estadísticas se calculan igual que con vídeo. Para conectar el móvil, mira <a href="#/ajustes">Ajustes</a>.</p>
+      estadísticas se calculan igual que con vídeo.</p>
     </section>
     <section class="card">
       <h2>Cómo funciona la IA</h2>
