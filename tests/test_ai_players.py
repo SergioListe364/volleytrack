@@ -26,8 +26,9 @@ def test_attribute_players_follows_rotation():
     n = attribute_players([(1, r1), (1, r2), (1, r3)], LINEUP, PLAYERS)
     assert n == 5
     assert r1[0]["player_id"] == 1
-    # rally 2: seguimos en rotación 0 (recibimos). P5 = 5, colocador = 1, P4 = 4
-    assert r2[1]["player_id"] == 5 and r2[2]["player_id"] == 1 and r2[3]["player_id"] == 4
+    # rally 2: seguimos en rotación 0 (recibimos). P5 = 5, colocador = 1; el ataque por 4 lo hace
+    # el receptor delantero (2), que tras el cambio juega en 4 aunque su posición de rotación sea P2
+    assert r2[1]["player_id"] == 5 and r2[2]["player_id"] == 1 and r2[3]["player_id"] == 2
     assert r3[0]["player_id"] == 2
     assert all("player_id" not in a for a in r1[1:])  # al rival no se le asigna
 
@@ -63,3 +64,14 @@ def test_reconcile_winners_uses_next_serve():
     assert r1[-1]["grade"] == "#" and rally_winner(r1) == "B"
     assert r2[0]["grade"] == "="  # saque fallado: luego saca A
     assert r3[-1]["grade"] == "=" and r3[0]["grade"] == "#" and rally_winner(r3) == "A"
+
+
+def test_libero_of_the_set():
+    players = PLAYERS + [{"id": 8, "position": "Líbero"}, {"id": 9, "position": "Líbero"}]
+    lineups = {1: {**LINEUP[1], "serving_first": "B"}, 2: {**LINEUP[1], "serving_first": "B", "libero": 9}}
+    got = []
+    for s in (1, 2):
+        r = [act("B", "S"), act("A", "R", x=0.3, y=0.9)]
+        attribute_players([(s, r)], lineups, players)
+        got.append(r[1].get("player_id"))
+    assert got == [8, 9]  # la recepción es del líbero; en el set 2 juega el otro

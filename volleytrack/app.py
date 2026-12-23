@@ -161,6 +161,7 @@ class SubstitutionIn(BaseModel):
 class LineupIn(BaseModel):
     positions: list[Optional[int]] = Field(min_length=6, max_length=6)
     serving_first: Team = "A"
+    libero: Optional[int] = None  # si hay varios líberos, el que juega este set
 
 
 class VideoPathIn(BaseModel):
@@ -263,6 +264,7 @@ def create_app(data: Path | None = None, *, port: int = 8765) -> FastAPI:
     @app.get("/api/info")
     def info() -> dict[str, Any]:
         from .ai.detection import yolo_available
+        from .ai.volleynet import onnx_available
 
         try:
             import cv2  # noqa: F401
@@ -277,6 +279,7 @@ def create_app(data: Path | None = None, *, port: int = 8765) -> FastAPI:
             "grades": GRADES,
             "opencv": has_cv,
             "yolo": yolo_available(),
+            "voleibol": onnx_available(),
             "ffmpeg": ffmpeg_exe() is not None,
         }
 
@@ -479,10 +482,10 @@ def create_app(data: Path | None = None, *, port: int = 8765) -> FastAPI:
     def put_lineup(match_id: int, set_number: int, body: LineupIn) -> dict[str, Any]:
         match_or_404(match_id)
         db.run(
-            "INSERT INTO lineups (match_id, set_number, positions, serving_first) VALUES (?, ?, ?, ?)"
+            "INSERT INTO lineups (match_id, set_number, positions, serving_first, libero) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(match_id, set_number) DO UPDATE SET positions = excluded.positions,"
-            " serving_first = excluded.serving_first",
-            (match_id, set_number, dumps(body.positions), body.serving_first),
+            " serving_first = excluded.serving_first, libero = excluded.libero",
+            (match_id, set_number, dumps(body.positions), body.serving_first, body.libero),
         )
         return get_match(match_id)
 

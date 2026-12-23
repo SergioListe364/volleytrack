@@ -3,6 +3,7 @@ fastapi>=0.110
 uvicorn>=0.29
 python-multipart>=0.0.9
 numpy>=1.26
+onnxruntime>=1.17  # IA de voleibol (balón, jugadores y toques), sin PyTorch
 opencv-python-headless>=4.9
 imageio-ffmpeg>=0.5
 yt-dlp[default]>=2025.11

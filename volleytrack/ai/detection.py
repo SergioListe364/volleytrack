@@ -28,6 +28,9 @@ class Detection:
     w: float
     h: float
     conf: float
+    touch: float = 0.0  # probabilidad de que esta persona esté tocando el balón (detector de voleibol)
+    track: int | None = None  # identificador de seguimiento (mismo jugador en fotogramas seguidos)
+    link: int | None = None  # el mismo jugador durante todo el rally (``tracking.link_tracks``)
 
     @property
     def feet(self) -> tuple[float, float]:
@@ -173,7 +176,25 @@ class HybridDetector:
 
 
 def make_detector(prefer_yolo: bool = True, imgsz: int = 960, model: str | None = None) -> Any:
-    if prefer_yolo and yolo_available():
+    """El mejor detector disponible.
+
+    1. El detector de voleibol (``volleynet``): balón, jugadores y quién toca.
+       Solo necesita ``onnxruntime`` y descarga el modelo (9 MB) la primera vez.
+    2. YOLO + movimiento, si está instalada la IA completa.
+    3. Solo movimiento.
+
+    ``prefer_yolo=False`` (o ``VOLLEYTRACK_DETECTOR=movimiento``) fuerza el detector por movimiento.
+    """
+    forced = os.environ.get("VOLLEYTRACK_DETECTOR", "")
+    if prefer_yolo and forced in ("", "voleibol"):
+        from .volleynet import VolleyNetDetector, onnx_available
+
+        if onnx_available():
+            try:
+                return VolleyNetDetector()
+            except Exception:  # sin conexión la primera vez: seguimos con lo que haya
+                pass
+    if prefer_yolo and forced != "movimiento" and yolo_available():
         try:
             return HybridDetector(imgsz=imgsz, model=model)
         except Exception:  # sin conexión para bajar un modelo más grande: el pequeño viene siempre
@@ -194,6 +215,8 @@ class BallPoint:
     y: float
     conf: float
     interpolated: bool = False
+    h: float = 0.0  # alto del balón en la imagen (para saber dónde toca el suelo)
+    w: float = 0.0  # ancho del balón en la imagen (dice a qué distancia está)
 
 
 def track_ball(
@@ -235,7 +258,7 @@ def track_ball(
                 else:
                     missed += 1
                     continue
-        point = BallPoint(fd.t, best.x, best.y, best.conf)
+        point = BallPoint(fd.t, best.x, best.y, best.conf, h=best.h, w=best.w)
         if last is not None:
             steps = missed + 1
             vel = ((point.x - last.x) / steps, (point.y - last.y) / steps)

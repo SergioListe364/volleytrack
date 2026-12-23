@@ -23,10 +23,11 @@ import numpy as np
 
 from ..db import Database, dumps, loads
 from .geometry import Court
-from .rallies import detect_pauses, motion_signal, segment_rallies, trim_warmup
-from .scoreboard import align_with_scoreboard, scoreboard_changes
-from .players import attribute_players, rally_winner, reconcile_winners
-from .touches import assign_sides, find_touches, infer_actions, landing_point, set_for_time
+from .rallies import detect_pauses, motion_signal, segment_rallies, sets_from_result, trim_warmup
+from .scoreboard import RoiFinder, align_with_scoreboard, scoreboard_changes
+from .match import interpret_match
+from .rally import prepare as prepare_rally
+from .touches import set_for_time
 
 Progress = Callable[[float, str], None]
 
@@ -68,6 +69,13 @@ def court_mask(court: Court, shape: tuple[int, int], margin: float = 0.12) -> np
     return mask.astype(bool)
 
 
+def analyse_rally(frames, court: Court, *, rally_start: float | None = None):
+    """Detecciones de un rally suelto → (trayectoria del balón, acciones propuestas)."""
+    from .rally import analyse
+
+    return analyse(frames, court, rally_start=rally_start)
+
+
 def analyse_match(
     db: Database,
     match_id: int,
@@ -103,9 +111,15 @@ def analyse_match(
     if first is not None:
         mask = court_mask(court, first[1].shape[:2])
 
+    finder = None if roi else RoiFinder()  # sin recuadro marcado, se busca el marcador
+
     def motion_frames():
         last_report = 0.0
+        next_second = t0
         for t, g in iter_frames(video_path, sample_fps=5, start=t0, end=t1, width=motion_w, gray=True):
+            if finder is not None and t >= next_second:
+                finder.add(g)
+                next_second = t + 1.0
             if t - last_report > 10:
                 last_report = t
                 progress(0.01 + 0.22 * min((t - t0) / span, 1.0), f"Buscando los rallies… {int(t)} s")
@@ -120,6 +134,9 @@ def analyse_match(
             bounds.update(start=round(warm_end, 2), source="calentamiento")
 
     # 1b) Marcador visible en el vídeo: cada cambio es un punto terminado ------
+    if finder is not None:
+        roi = finder.roi()
+        bounds["roi"] = roi
     if roi:
         progress(0.23, "Mirando el marcador…")
         changes = scoreboard_changes(
@@ -127,54 +144,64 @@ def analyse_match(
             progress=lambda f: progress(0.23 + 0.07 * f, "Mirando el marcador…"),
         )
         segments, sb_start, sb_end = align_with_scoreboard(segments, changes)
-        bounds["changes"] = changes
+        bounds["changes"] = [t for t, _ in changes]
+        bounds["sides"] = [side for _, side in changes]
         if sb_start is not None:
             bounds.update(start=round(sb_start, 2), end=round(sb_end, 2), source="marcador")
 
     pauses = detect_pauses(segments)
     # Si el entrenador no ha marcado dónde empieza cada set, lo deducimos de los descansos largos.
     auto_sets = not loads(match.get("set_starts"), [])
+    result = loads(match.get("result")) or []
     if auto_sets:
-        starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
+        # con el resultado se sabe cuántos puntos tiene cada set: se reparten los rallies
+        starts = sets_from_result(segments, [sum(r) for r in result if r]) if len(result) > 1 else None
+        if not starts:
+            starts = [round(p.end - 1.0, 2) for p in pauses if p.kind == "set"][:4]
         if starts:
             db.update("matches", match_id, {"set_starts": dumps(starts)})
             set_of = set_for_time(starts)
     progress(0.3, f"{len(segments)} rallies encontrados. Detectando balón y jugadores…")
 
-    # 2-3) Balón, jugadores y acciones en cada rally -------------------------
+    # 2-3) Balón, jugadores y toques en cada rally ---------------------------
     detector = make_detector(prefer_yolo=use_yolo, imgsz=cfg["imgsz"], model=cfg["model"])
+    sequence = getattr(detector, "sequence", False)
+    # El detector de voleibol mira fotogramas seguidos: va a la velocidad del vídeo (o la mitad en «rápida»).
+    fps = (15 if quality == "rapida" else 30) if sequence else cfg["fps"]
+    width = detector.frame_size()[0] if sequence else 1280
     rally_rows = []
     event_rows = []
-    rally_acts: list[tuple[int, list[dict]]] = []
+    prepared = []
     presence: dict[str, list[list[float]]] = {"A": [], "B": []}
     ball_tracks = []
+    rally_people: list[list[list[float]]] = []
     total = sum(s.duration for s in segments) or 1.0
     done = 0.0
     for k, seg in enumerate(segments):
-        frames: list[FrameDetections] = []
         if hasattr(detector, "reset"):
             detector.reset()  # el modelo de fondo empieza de cero en cada rally
-        for t, frame in iter_frames(video_path, sample_fps=cfg["fps"], start=seg.start, end=seg.end, width=1280):
-            frames.append(detector(t, frame))
-            frac = done + (t - seg.start)
-            progress(0.3 + 0.65 * min(frac / total, 1.0), f"Rally {k + 1} de {len(segments)}…")
+
+        def video_frames(seg=seg, k=k):
+            for t, frame in iter_frames(video_path, sample_fps=fps, start=seg.start, end=seg.end, width=width):
+                progress(0.3 + 0.65 * min((done + t - seg.start) / total, 1.0), f"Rally {k + 1} de {len(segments)}…")
+                yield t, frame
+
+        if sequence:
+            frames = list(detector.detect_sequence(video_frames()))
+        else:
+            frames = [detector(t, frame) for t, frame in video_frames()]
         done += seg.duration
 
-        track = track_ball(frames)
-        touches = find_touches(track)
-        touches = assign_sides(touches, frames, court)
-        land = landing_point(track, court)
-        acts = infer_actions(touches, land, rally_start=seg.start)
-
+        prep = prepare_rally(frames, court)
+        track = prep.track
         set_no = set_of(seg.start)
-        rally_acts.append((set_no, acts))
+        prepared.append((set_no, prep, seg.start))
         rally_rows.append(
             {
                 "match_id": match_id,
                 "set_number": set_no,
                 "start_t": round(seg.start, 2),
                 "end_t": round(seg.end, 2),
-                "serving_team": acts[0]["team"] if acts else None,
                 "source": "ai",
                 "status": "suggested",
                 "confidence": seg.confidence,
@@ -182,26 +209,68 @@ def analyse_match(
         )
         ball_tracks.append([[round(p.t, 2), round(p.x, 4), round(p.y, 4)] for p in track if not p.interpolated])
 
+        seen: list[list[float]] = []
         if court.calibrated:
-            for fd in frames[:: max(1, cfg["fps"] // 2)]:
+            for fd in frames[:: max(1, int(fps) // 2)]:
                 for person in fd.people:
                     c = court.to_court(*person.feet)
                     if c and Court.inside(c[0], c[1], margin=0.15):
-                        presence["B" if c[1] < 0.5 else "A"].append([round(c[0], 3), round(c[1], 3)])
+                        seen.append([round(c[0], 3), round(c[1], 3)])
+        rally_people.append(seen)
 
-    # 4) Jugadores de cada acción, a partir de la alineación ----------------
+    # 3b) Sin marcador en el vídeo: cada punto empieza con un saque ------------
+    if segments and not any(seg.point for seg in segments):
+        from .rally import group_by_serve, merge_prepared
+        from .rallies import Segment
+
+        groups = group_by_serve([(s.start, s.end, p[1]) for s, p in zip(segments, prepared)])
+        segments = [Segment(segments[g[0]].start, segments[g[-1]].end, max(segments[i].confidence for i in g)) for g in groups]
+        prepared = [(prepared[g[0]][0], merge_prepared([prepared[i][1] for i in g]), prepared[g[0]][2]) for g in groups]
+        ball_tracks = [[p for i in g for p in ball_tracks[i]] for g in groups]
+        rally_people = [[p for i in g for p in rally_people[i]] for g in groups]
+        rally_rows = [{**rally_rows[g[0]], "end_t": rally_rows[g[-1]]["end_t"]} for g in groups]
+        if auto_sets and len(result) > 1:
+            starts = sets_from_result(segments, [sum(r) for r in result if r])
+            if starts:
+                db.update("matches", match_id, {"set_starts": dumps(starts)})
+                set_of = set_for_time(starts)
+                prepared = [(set_of(t), p, t) for _, p, t in prepared]
+                for row in rally_rows:
+                    row["set_number"] = set_of(row["start_t"])
+
+    # 4) Lectura de todo el partido: ganadores, segunda lectura y jugadores ----
     lineups = {
         lu["set_number"]: {**lu, "positions": loads(lu["positions"], [])}
         for lu in db.all("SELECT * FROM lineups WHERE match_id = ?", (match_id,))
     }
     players = db.all("SELECT * FROM players WHERE team_id = ?", (match["team_id"],))
-    reconcile_winners(rally_acts)
     subs = db.all("SELECT * FROM substitutions WHERE match_id = ?", (match_id,))
-    n_players = attribute_players(rally_acts, lineups, players, subs)
-    for (set_no, acts), row in zip(rally_acts, rally_rows):
-        row["winner"] = rally_winner(acts)
+    # Líbero de cada set sin indicar: el que sale en las acciones ya revisadas de ese set.
+    from .profile import is_libero
+
+    liberos = {p["id"] for p in players if is_libero(p)}
+    if len(liberos) > 1:
+        for s, lu in lineups.items():
+            if not lu.get("libero"):
+                seen = db.all("SELECT player_id, COUNT(*) n FROM events WHERE match_id = ? AND set_number = ? AND status = 'confirmed'"
+                              " AND player_id IS NOT NULL GROUP BY player_id ORDER BY n DESC", (match_id, s))
+                lu["libero"] = next((r["player_id"] for r in seen if r["player_id"] in liberos), None)
+    from .profile import learn
+
+    profile = learn(db, match["team_id"], exclude_match=match_id)  # lo aprendido de los partidos ya revisados
+    sides: list[str] = []
+    rally_acts, winners, n_players = interpret_match(prepared, court, lineups, players, subs,
+                                                     result=result, sides=sides,
+                                                     points=[seg.point for seg in segments], profile=profile)
+    # Mapas de presencia: los equipos cambian de campo, y se guardan vistos desde nuestro campo.
+    for seen, near in zip(rally_people, sides):
+        for u, v in seen:
+            ours = (v >= 0.5) == (near == "A")
+            presence["A" if ours else "B"].append([u, v] if near == "A" else [round(1 - u, 3), round(1 - v, 3)])
+    for (set_no, acts), row, win in zip(rally_acts, rally_rows, winners):
+        row["winner"] = win
+        row["serving_team"] = acts[0]["team"] if acts else None
         for a in acts:
-            a.pop("winner_hint", None)
             event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
 
     # 5) Guardar ----------------------------------------------------------

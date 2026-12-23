@@ -347,8 +347,8 @@ export async function settingsView(root) {
         <tr><td>Versión</td><td>${esc(info.version)}</td></tr>
         <tr><td>Carpeta de datos</td><td><code>${esc(info.data_dir)}</code></td></tr>
         <tr><td>Lectura de vídeo (OpenCV)</td><td>${ok(info.opencv)}</td></tr>
-        <tr><td>IA de detección (YOLO)</td><td>${ok(info.yolo)} ${info.yolo ? "" : `<div class="muted small">Sin YOLO la IA solo detecta rallies y sigue el balón por movimiento.
-          El programa VolleyTrack.exe ya la trae; si usas la versión de desarrollo, instálala con <code>instalar-ia.bat</code>.</div>`}</td></tr>
+        <tr><td>IA de voleibol (balón, jugadores y toques)</td><td>${ok(info.voleibol)} ${info.voleibol ? "" : `<div class="muted small">Falta <code>onnxruntime</code>. El programa VolleyTrack.exe ya lo trae; en la versión de desarrollo, vuelve a abrir <code>iniciar.bat</code> para que se instale.</div>`}</td></tr>
+        <tr><td>IA de respaldo (YOLO, opcional)</td><td>${ok(info.yolo)} ${info.yolo ? "" : `<div class="muted small">No hace falta: solo se usa si la IA de voleibol no está disponible.</div>`}</td></tr>
         <tr><td>Cortes de vídeo (ffmpeg)</td><td>${ok(info.ffmpeg)}</td></tr>
       </table>
       <p class="muted small">Para hacer copia de seguridad, copia la carpeta de datos entera.</p>
