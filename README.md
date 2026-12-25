@@ -87,7 +87,8 @@ Si lo borras, no vuelve a aparecer; para recuperarlo, borra todos los equipos y 
    - guarda las pausas largas dentro de un set (posibles cambios o tiempos muertos).
 
    **Las estadísticas salen solas** con todo eso. Revisar es opcional y afina los números: `↑`/`↓` para moverte,
-   `Intro` para aceptar, `Supr` para descartar. En Estadísticas, el interruptor *Contar lo que propone la IA sin
+   `Intro` para aceptar, `Supr` para descartar. Para poner los jugadores rápido, escribe en cada rally los dorsales de tu equipo en el orden de
+   los toques (`6 13 12`, con `-` para saltar uno) y pulsa `Intro` (`Mayús+Intro` lo acepta a la vez). En Estadísticas, el interruptor *Contar lo que propone la IA sin
    revisar* permite ver solo lo revisado. La calidad *Rápida* analiza la mitad de imágenes (tarda la mitad y acierta algo menos).
 6. **Cambios de jugadores**: al analizar, la IA busca en cada parada entre rallies a dos personas juntas en la
    zona de cambios (junto a nuestra banda, entre la red y la línea de 3 m) con el resto del equipo en el campo.
