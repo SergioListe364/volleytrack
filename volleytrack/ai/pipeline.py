@@ -76,6 +76,11 @@ def analyse_rally(frames, court: Court, *, rally_start: float | None = None):
     return analyse(frames, court, rally_start=rally_start)
 
 
+BEFORE_SERVE = 0.5  # s antes del golpe de saque
+AFTER_LAST = 1.5  # s tras el último toque: lo que tarda el balón en caer
+MAX_CUT = 2.0  # s que se puede recortar como mucho al principio
+
+
 def analyse_match(
     db: Database,
     match_id: int,
@@ -270,6 +275,11 @@ def analyse_match(
     for (set_no, acts), row, win in zip(rally_acts, rally_rows, winners):
         row["winner"] = win
         row["serving_team"] = acts[0]["team"] if acts else None
+        if acts:  # el rally va del saque al bote: no del movimiento de antes y después
+            if acts[0]["skill"] == "S":  # si no vio el saque, mejor no recortar el principio
+                cut = min(acts[0]["t"] - BEFORE_SERVE, row["start_t"] + MAX_CUT)  # por si el saque visto es otro toque
+                row["start_t"] = round(max(row["start_t"], cut), 2)
+            row["end_t"] = round(max(row["start_t"] + 1.0, min(row["end_t"], acts[-1]["t"] + AFTER_LAST)), 2)
         for a in acts:
             event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
 

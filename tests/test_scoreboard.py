@@ -125,3 +125,9 @@ def test_group_by_serve_joins_pieces_without_serve():
         assert rally.group_by_serve(items) == [[0, 1], [2], [3]]
     finally:
         rally.has_serve = orig
+
+
+def test_celebrar_justo_antes_del_cambio_no_es_el_rally():
+    segs = [Segment(10.0, 20.0, 0.8), Segment(27.5, 29.5, 0.6)]
+    out, _, _ = align_with_scoreboard(segs, [30.0])
+    assert len(out) == 1 and out[0].start == 10.0 and out[0].end == 20.0
