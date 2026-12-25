@@ -77,7 +77,7 @@ def analyse_rally(frames, court: Court, *, rally_start: float | None = None):
 
 
 BEFORE_SERVE = 0.5  # s antes del golpe de saque
-AFTER_LAST = 1.5  # s tras el último toque: lo que tarda el balón en caer
+AFTER_LAST = 2.0  # s tras el último toque: lo que tarda el balón en caer
 MAX_CUT = 2.0  # s que se puede recortar como mucho al principio
 
 
