@@ -229,11 +229,11 @@ def align_with_scoreboard(
                     break
                 used.add(i)
                 start = max(p.start, lo)
-            out.append(Segment(start, max(start + 1.0, min(s.end, c - lag)), min(1.0, s.confidence + 0.2), side))
+            out.append(Segment(start, max(start + 1.0, min(s.end, c - lag)), min(1.0, s.confidence + 0.2), side, c))
         elif sided and side is None:
             continue  # cambian los dos lados y no hubo juego: el marcador se redibuja (inicio de set, tiempo muerto)
         else:
-            out.append(Segment(max(0.0, c - default_length, prev_c), c - max(lag, 0.0), 0.35, side))
+            out.append(Segment(max(0.0, c - default_length, prev_c), c - max(lag, 0.0), 0.35, side, c))
         prev_c = c
     match_start = min(s.start for s in out)
     match_end = max(changes) + 2.0
