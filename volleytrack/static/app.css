@@ -208,6 +208,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .sugg.dudoso { background: rgba(255, 226, 122, .16); }
 .sugg select.dudoso-jug { outline: 2px solid var(--accent-strong); }
 .review-tools { gap: 8px; margin: 4px 0 6px; }
+.dorsales { margin: 2px 0 5px; }
+.dorsales input { width: 100%; font: 600 .85rem var(--mono); padding: 5px 8px; }
 .review-tools select { padding: 3px 5px; font-size: .8rem; }
 .lineup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; padding: 10px; background: var(--court); border: 1px solid var(--accent-line); border-radius: 10px; }
 .lineup label { display: grid; gap: 2px; font: 700 .68rem var(--mono); color: var(--text-secondary); }

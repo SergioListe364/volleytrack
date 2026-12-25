@@ -111,7 +111,8 @@ export async function matchView(root, id, initialTab) {
     if (side) renderSide();
   }
   function updateBadges() {
-    const n = S.events.filter((e) => e.status === "suggested").length;
+    const ours = localStorage.getItem("vt_review_team") !== "todos";
+    const n = S.events.filter((e) => e.status === "suggested" && (!ours || e.team === "A")).length;
     const b = root.querySelector('[data-badge="sugerencias"]');
     if (b) b.textContent = n ? String(n) : "";
   }
@@ -664,10 +665,15 @@ export async function matchView(root, id, initialTab) {
   const doubtScore = (e) => Math.min(e.confidence ?? 1, e.team === "A" ? (e.player_id ? (e.player_confidence ?? 1) : 0) : 1);
   const reviewOrder = () => localStorage.getItem("vt_review_order") || "dudosos";
 
+  const onlyOurs = () => localStorage.getItem("vt_review_team") !== "todos";
+
   async function renderSuggestions(side) {
-    const sugg = S.events.filter((e) => e.status === "suggested");
+    const allSugg = S.events.filter((e) => e.status === "suggested");
+    // Por defecto solo se revisan los toques de nuestro equipo; los del rival se aceptan con el rally.
+    const sugg = onlyOurs() ? allSugg.filter((e) => e.team === "A") : allSugg;
     const nDoubt = sugg.filter(doubtful).length;
-    const sure = sugg.filter((e) => !doubtful(e));
+    // Con «Solo mi equipo», los toques del rival que no se ven se aceptan junto a las seguras.
+    const sure = sugg.filter((e) => !doubtful(e)).concat(onlyOurs() ? allSugg.filter((e) => e.team === "B") : []);
     const sRallies = S.rallies.filter((r) => r.status === "suggested");
     const calibrated = !!S.match.court_calibration;
     side.innerHTML = `
@@ -681,7 +687,7 @@ export async function matchView(root, id, initialTab) {
         Un partido de 1 h tarda unos 20-40 min en un portátil normal (la mitad en «Rápida»); puedes seguir usando la app mientras.</p>
         <form id="analyze" class="row wrap">
           <select name="quality"><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="precisa">Precisa</option></select>
-          <button class="btn">${sugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
+          <button class="btn">${allSugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
         </form>
         <div id="job" class="small">${S.lastJobMsg ? `<p class="callout small">${esc(S.lastJobMsg)}</p>` : ""}</div>`}
       </div>
@@ -698,10 +704,13 @@ export async function matchView(root, id, initialTab) {
           <label class="small">Orden <select id="review-order">
             <option value="dudosos" ${reviewOrder() === "dudosos" ? "selected" : ""}>Primero las dudosas</option>
             <option value="rallies" ${reviewOrder() === "rallies" ? "selected" : ""}>Por rallies</option></select></label>
-          <span class="small muted">${nDoubt} dudosas · ${sure.length} seguras</span><span class="grow"></span>
-          ${sure.length ? `<button class="btn small" id="accept-sure" title="Acepta las que la IA tiene claras (toque y jugador) y deja las dudosas para que las mires">Aceptar las seguras (${sure.length})</button>` : ""}
+          <label class="small">Ver <select id="review-team">
+            <option value="nuestros" ${onlyOurs() ? "selected" : ""}>Solo mi equipo</option>
+            <option value="todos" ${onlyOurs() ? "" : "selected"}>También el rival</option></select></label>
+          <span class="small muted">${nDoubt} dudosas · ${sugg.length - nDoubt} seguras</span><span class="grow"></span>
+          ${sure.length ? `<button class="btn small" id="accept-sure" title="Acepta las que la IA tiene claras (toque y jugador) y deja las dudosas para que las mires">Aceptar las seguras (${sugg.length - nDoubt})</button>` : ""}
         </div>` : ""}
-        <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Corrige el dorsal si la IA se equivoca." : "No hay sugerencias pendientes."}</p>
+        <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Para poner los jugadores rápido, escribe en cada rally los dorsales en orden (por ejemplo «6 13 12»; «-» salta un toque) y pulsa Intro, o Mayús+Intro para aceptar el rally a la vez." : "No hay sugerencias pendientes."}</p>
         <div id="sugg-list" class="sugg-list"></div>
       </div>`;
 
@@ -715,7 +724,7 @@ export async function matchView(root, id, initialTab) {
       followJob(job_id);
     });
     side.querySelector("#accept-all")?.addEventListener("click", async () => {
-      if (!confirm(`¿Aceptar las ${sugg.length} acciones sugeridas sin revisarlas?`)) return;
+      if (!confirm(`¿Aceptar las ${allSugg.length} acciones sugeridas sin revisarlas?`)) return;
       await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", all_suggested: true } });
       for (const r of sRallies) await api(`/api/rallies/${r.id}`, { method: "PUT", body: { status: "confirmed" } });
       await refresh();
@@ -725,9 +734,14 @@ export async function matchView(root, id, initialTab) {
       S.reviewIdx = 0;
       renderSide();
     });
+    side.querySelector("#review-team")?.addEventListener("change", (e) => {
+      localStorage.setItem("vt_review_team", e.target.value);
+      S.reviewIdx = 0;
+      renderSide();
+    });
     side.querySelector("#accept-sure")?.addEventListener("click", async () => {
       await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", ids: sure.map((e) => e.id) } });
-      toast(`${sure.length} acciones aceptadas. Quedan ${nDoubt} dudosas por mirar.`, "info", 6000);
+      toast(`Aceptadas las seguras. Quedan ${nDoubt} dudosas por mirar.`, "info", 6000);
       await refresh();
     });
     side.querySelector("#reject-all")?.addEventListener("click", async () => {
@@ -747,6 +761,7 @@ export async function matchView(root, id, initialTab) {
       doubts.forEach((e) => used.add(e.id));
     }
     for (const r of sRallies) {
+      const ours = oursIn(sugg, r);
       const evs = sugg.filter((e) => !used.has(e.id) && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5);
       evs.forEach((e) => used.add(e.id));
       html += `<div class="rally" data-rally="${r.id}">
@@ -755,14 +770,42 @@ export async function matchView(root, id, initialTab) {
           <span class="muted small">confianza ${Math.round((r.confidence || 0) * 100)} %</span><span class="grow"></span>
           <button class="btn small" data-accept-rally="${r.id}">Aceptar rally</button>
           <button class="btn small ghost" data-del-rally="${r.id}">Descartar</button></div>
+        ${ours.length ? `<form class="dorsales" data-dorsales="${r.id}">
+          <input name="d" autocomplete="off" inputmode="numeric" aria-label="Dorsales del rally"
+            placeholder="Dorsales en orden (${ours.length} ${ours.length === 1 ? "toque" : "toques"} tuyos): ${ours.map((e) => SKILLS[e.skill] || e.skill).join(", ")}"
+            title="Escribe los dorsales de tu equipo en el orden de los toques, separados por espacios. «-» deja un toque como está. Intro los pone; Mayús+Intro los pone y acepta el rally.">
+        </form>` : ""}
         ${evs.map(suggRow).join("") || (S.events.some((e) => e.status !== "suggested" && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5)
-          ? `<p class="muted small">Sus toques ya están revisados.</p>` : `<p class="muted small">Sin toques detectados: añádelos tú en Etiquetar.</p>`)}
+          ? `<p class="muted small">Sus toques ya están revisados.</p>` : `<p class="muted small">${onlyOurs() ? "Sin toques de tu equipo por revisar" : "Sin toques detectados"}: añádelos tú en Etiquetar si falta alguno.</p>`)}
       </div>`;
     }
     const loose = sugg.filter((e) => !used.has(e.id));
     if (loose.length) html += `<div class="rally"><div class="rally-head"><strong>Otras</strong></div>${loose.map(suggRow).join("")}</div>`;
     list.innerHTML = html;
 
+    list.querySelectorAll("form[data-dorsales]").forEach((f) => f.addEventListener("submit", (e) => e.preventDefault()));
+    list.querySelectorAll("form[data-dorsales] input").forEach((inp) => inp.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rid = Number(inp.form.dataset.dorsales);
+      const r = sRallies.find((x) => x.id === rid);
+      if (r && await fillNumbers(r, inp.value, e.shiftKey)) {
+        S.focusDorsalesAfter = rid;
+        await refresh();
+      }
+    }));
+    if (S.focusDorsalesAfter != null) {
+      // seguir con el rally siguiente sin tocar el ratón
+      const forms = [...list.querySelectorAll("form[data-dorsales]")];
+      const next = forms.find((f) => {
+        const r = sRallies.find((x) => x.id === Number(f.dataset.dorsales));
+        const prev = S.rallies.find((x) => x.id === S.focusDorsalesAfter);
+        return r && prev && r.start_t > prev.start_t;
+      });
+      S.focusDorsalesAfter = null;
+      next?.querySelector("input").focus();
+    }
     list.querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", () => { S.stopAt = Number(b.dataset.end); seek(Number(b.dataset.play), true); }));
     list.querySelectorAll("[data-accept-rally]").forEach((b) => b.addEventListener("click", async () => {
       await api(`/api/rallies/${b.dataset.acceptRally}`, { method: "PUT", body: { status: "confirmed" } });
@@ -797,6 +840,38 @@ export async function matchView(root, id, initialTab) {
       const running = jobs.find((j) => j.kind === "analyze" && (j.status === "running" || j.status === "pending"));
       if (running) followJob(running.id);
     }
+  }
+  // Toques de nuestro equipo de un rally, en orden de tiempo.
+  function oursIn(evs, r) {
+    return evs.filter((e) => e.team === "A" && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5).sort((a, b) => a.t - b.t);
+  }
+  // «6 13 12»: pone esos dorsales en los toques de nuestro equipo del rally, por orden.
+  async function fillNumbers(r, text, accept) {
+    const ours = oursIn(S.events.filter((e) => e.status === "suggested"), r);
+    const tokens = String(text || "").trim().split(/[\s,;]+/).filter(Boolean);
+    if (!tokens.length && !accept) return false;
+    if (tokens.length > ours.length) {
+      toast(`Has escrito ${tokens.length} dorsales y en este rally hay ${ours.length} toques de tu equipo.`, "error", 6000);
+      return false;
+    }
+    const byNumber = new Map(players().map((p) => [String(p.number), p]));
+    const changes = [];
+    for (const [i, tok] of tokens.entries()) {
+      if (/^[-.?_]$/.test(tok)) continue;
+      const p = byNumber.get(String(parseInt(tok, 10)));
+      if (!/^\d{1,2}$/.test(tok) || !p) {
+        toast(`No hay ningún jugador con el dorsal ${tok} en la plantilla.`, "error", 6000);
+        return false;
+      }
+      changes.push([ours[i].id, p.id]);
+    }
+    for (const [eid, pid] of changes) await api(`/api/events/${eid}`, { method: "PUT", body: { player_id: pid } });
+    if (accept) {
+      const ids = S.events.filter((e) => e.status === "suggested" && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5).map((e) => e.id);
+      if (ids.length) await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", ids } });
+      await api(`/api/rallies/${r.id}`, { method: "PUT", body: { status: "confirmed" } });
+    }
+    return true;
   }
   function suggRow(e) {
     const dp = doubtfulPlayer(e);
