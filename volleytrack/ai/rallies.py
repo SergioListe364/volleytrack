@@ -19,6 +19,7 @@ class Segment:
     end: float
     confidence: float
     point: str | None = None  # lado del marcador que cambió al acabar ("L"/"R"), si se sabe
+    change: float | None = None  # cuándo cambió el marcador por este punto, si se vio
 
     @property
     def duration(self) -> float:

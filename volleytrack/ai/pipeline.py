@@ -79,6 +79,7 @@ def analyse_rally(frames, court: Court, *, rally_start: float | None = None):
 BEFORE_SERVE = 0.5  # s antes del golpe de saque
 AFTER_LAST = 2.0  # s tras el último toque: lo que tarda el balón en caer
 MAX_CUT = 2.0  # s que se puede recortar como mucho al principio
+CUT_BEFORE_CHANGE = 3.0  # s antes del cambio del marcador en que ya no hay toques
 
 
 def analyse_match(
@@ -272,7 +273,9 @@ def analyse_match(
         for u, v in seen:
             ours = (v >= 0.5) == (near == "A")
             presence["A" if ours else "B"].append([u, v] if near == "A" else [round(1 - u, 3), round(1 - v, 3)])
-    for (set_no, acts), row, win in zip(rally_acts, rally_rows, winners):
+    for (set_no, acts), row, win, seg in zip(rally_acts, rally_rows, winners, segments):
+        if seg.change is not None:  # justo antes de que cambie el marcador el punto ya acabó: lo de nuestro equipo ahí es inventado
+            acts = [a for a in acts if a["skill"] == "S" or a["team"] != "A" or a["t"] <= seg.change - CUT_BEFORE_CHANGE]
         row["winner"] = win
         row["serving_team"] = acts[0]["team"] if acts else None
         if acts:  # el rally va del saque al bote: no del movimiento de antes y después
