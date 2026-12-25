@@ -111,7 +111,8 @@ export async function matchView(root, id, initialTab) {
     if (side) renderSide();
   }
   function updateBadges() {
-    const n = S.events.filter((e) => e.status === "suggested").length;
+    const ours = localStorage.getItem("vt_review_team") !== "todos";
+    const n = S.events.filter((e) => e.status === "suggested" && (!ours || e.team === "A")).length;
     const b = root.querySelector('[data-badge="sugerencias"]');
     if (b) b.textContent = n ? String(n) : "";
   }
@@ -664,10 +665,15 @@ export async function matchView(root, id, initialTab) {
   const doubtScore = (e) => Math.min(e.confidence ?? 1, e.team === "A" ? (e.player_id ? (e.player_confidence ?? 1) : 0) : 1);
   const reviewOrder = () => localStorage.getItem("vt_review_order") || "dudosos";
 
+  const onlyOurs = () => localStorage.getItem("vt_review_team") !== "todos";
+
   async function renderSuggestions(side) {
-    const sugg = S.events.filter((e) => e.status === "suggested");
+    const allSugg = S.events.filter((e) => e.status === "suggested");
+    // Por defecto solo se revisan los toques de nuestro equipo; los del rival se aceptan con el rally.
+    const sugg = onlyOurs() ? allSugg.filter((e) => e.team === "A") : allSugg;
     const nDoubt = sugg.filter(doubtful).length;
-    const sure = sugg.filter((e) => !doubtful(e));
+    // Con «Solo mi equipo», los toques del rival que no se ven se aceptan junto a las seguras.
+    const sure = sugg.filter((e) => !doubtful(e)).concat(onlyOurs() ? allSugg.filter((e) => e.team === "B") : []);
     const sRallies = S.rallies.filter((r) => r.status === "suggested");
     const calibrated = !!S.match.court_calibration;
     side.innerHTML = `
@@ -681,7 +687,7 @@ export async function matchView(root, id, initialTab) {
         Un partido de 1 h tarda unos 20-40 min en un portátil normal (la mitad en «Rápida»); puedes seguir usando la app mientras.</p>
         <form id="analyze" class="row wrap">
           <select name="quality"><option value="rapida">Rápida</option><option value="normal" selected>Normal</option><option value="precisa">Precisa</option></select>
-          <button class="btn">${sugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
+          <button class="btn">${allSugg.length ? "Volver a analizar" : "Analizar vídeo"}</button>
         </form>
         <div id="job" class="small">${S.lastJobMsg ? `<p class="callout small">${esc(S.lastJobMsg)}</p>` : ""}</div>`}
       </div>
@@ -698,8 +704,11 @@ export async function matchView(root, id, initialTab) {
           <label class="small">Orden <select id="review-order">
             <option value="dudosos" ${reviewOrder() === "dudosos" ? "selected" : ""}>Primero las dudosas</option>
             <option value="rallies" ${reviewOrder() === "rallies" ? "selected" : ""}>Por rallies</option></select></label>
-          <span class="small muted">${nDoubt} dudosas · ${sure.length} seguras</span><span class="grow"></span>
-          ${sure.length ? `<button class="btn small" id="accept-sure" title="Acepta las que la IA tiene claras (toque y jugador) y deja las dudosas para que las mires">Aceptar las seguras (${sure.length})</button>` : ""}
+          <label class="small">Ver <select id="review-team">
+            <option value="nuestros" ${onlyOurs() ? "selected" : ""}>Solo mi equipo</option>
+            <option value="todos" ${onlyOurs() ? "" : "selected"}>También el rival</option></select></label>
+          <span class="small muted">${nDoubt} dudosas · ${sugg.length - nDoubt} seguras</span><span class="grow"></span>
+          ${sure.length ? `<button class="btn small" id="accept-sure" title="Acepta las que la IA tiene claras (toque y jugador) y deja las dudosas para que las mires">Aceptar las seguras (${sugg.length - nDoubt})</button>` : ""}
         </div>` : ""}
         <p class="small muted">${sugg.length ? "↑/↓ moverse · Intro aceptar · Supr descartar · clic en la hora para verlo. Para poner los jugadores rápido, escribe en cada rally los dorsales en orden (por ejemplo «6 13 12»; «-» salta un toque) y pulsa Intro, o Mayús+Intro para aceptar el rally a la vez." : "No hay sugerencias pendientes."}</p>
         <div id="sugg-list" class="sugg-list"></div>
@@ -715,7 +724,7 @@ export async function matchView(root, id, initialTab) {
       followJob(job_id);
     });
     side.querySelector("#accept-all")?.addEventListener("click", async () => {
-      if (!confirm(`¿Aceptar las ${sugg.length} acciones sugeridas sin revisarlas?`)) return;
+      if (!confirm(`¿Aceptar las ${allSugg.length} acciones sugeridas sin revisarlas?`)) return;
       await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", all_suggested: true } });
       for (const r of sRallies) await api(`/api/rallies/${r.id}`, { method: "PUT", body: { status: "confirmed" } });
       await refresh();
@@ -725,9 +734,14 @@ export async function matchView(root, id, initialTab) {
       S.reviewIdx = 0;
       renderSide();
     });
+    side.querySelector("#review-team")?.addEventListener("change", (e) => {
+      localStorage.setItem("vt_review_team", e.target.value);
+      S.reviewIdx = 0;
+      renderSide();
+    });
     side.querySelector("#accept-sure")?.addEventListener("click", async () => {
       await api(`/api/matches/${S.id}/events/bulk`, { method: "POST", body: { action: "confirm", ids: sure.map((e) => e.id) } });
-      toast(`${sure.length} acciones aceptadas. Quedan ${nDoubt} dudosas por mirar.`, "info", 6000);
+      toast(`Aceptadas las seguras. Quedan ${nDoubt} dudosas por mirar.`, "info", 6000);
       await refresh();
     });
     side.querySelector("#reject-all")?.addEventListener("click", async () => {
@@ -762,7 +776,7 @@ export async function matchView(root, id, initialTab) {
             title="Escribe los dorsales de tu equipo en el orden de los toques, separados por espacios. «-» deja un toque como está. Intro los pone; Mayús+Intro los pone y acepta el rally.">
         </form>` : ""}
         ${evs.map(suggRow).join("") || (S.events.some((e) => e.status !== "suggested" && e.t >= r.start_t - 0.5 && e.t <= r.end_t + 0.5)
-          ? `<p class="muted small">Sus toques ya están revisados.</p>` : `<p class="muted small">Sin toques detectados: añádelos tú en Etiquetar.</p>`)}
+          ? `<p class="muted small">Sus toques ya están revisados.</p>` : `<p class="muted small">${onlyOurs() ? "Sin toques de tu equipo por revisar" : "Sin toques detectados"}: añádelos tú en Etiquetar si falta alguno.</p>`)}
       </div>`;
     }
     const loose = sugg.filter((e) => !used.has(e.id));
