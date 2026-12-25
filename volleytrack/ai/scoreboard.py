@@ -172,6 +172,9 @@ def scoreboard_changes(
     return detect_changes(samples, with_side=True)
 
 
+MIN_POINT = 4.0  # s: saque + juego + lo que tarda el marcador; un rally no cabe en menos
+
+
 def align_with_scoreboard(
     segments: list[Segment],
     changes: Sequence[float] | Sequence[tuple[float, str | None]],
@@ -210,8 +213,8 @@ def align_with_scoreboard(
         lo = max(prev_c, c - look_back)
         best = None
         for i, s in enumerate(segments):
-            if i in used or s.end <= lo or s.start >= c:
-                continue
+            if i in used or s.end <= lo or s.start >= c - MIN_POINT:
+                continue  # lo que empieza justo antes del cambio es recoger el balón o celebrar
             if best is None or min(s.end, c + 3) > min(segments[best].end, c + 3):
                 best = i
         if best is not None:
