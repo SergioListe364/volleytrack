@@ -76,6 +76,9 @@ def analyse_rally(frames, court: Court, *, rally_start: float | None = None):
     return analyse(frames, court, rally_start=rally_start)
 
 
+# Con la cámara detrás del fondo, la IA se inventa dos de cada tres bloqueos de nuestro equipo
+# (los brazos del bloqueo y de la defensa se confunden): sale más rápido apuntarlos a mano.
+PROPOSE_OWN_BLOCKS = False
 BEFORE_SERVE = 0.5  # s antes del golpe de saque
 AFTER_LAST = 2.0  # s tras el último toque: lo que tarda el balón en caer
 MAX_CUT = 2.0  # s que se puede recortar como mucho al principio
@@ -284,6 +287,8 @@ def analyse_match(
                 row["start_t"] = round(max(row["start_t"], cut), 2)
             row["end_t"] = round(max(row["start_t"] + 1.0, min(row["end_t"], acts[-1]["t"] + AFTER_LAST)), 2)
         for a in acts:
+            if a["team"] == "A" and a["skill"] == "B" and not PROPOSE_OWN_BLOCKS:
+                continue  # 2 de cada 3 bloqueos nuestros que ve son inventados: los apunta el entrenador
             event_rows.append({"match_id": match_id, "set_number": set_of(a["t"]), **a, "source": "ai", "status": "suggested"})
 
     # 5) Guardar ----------------------------------------------------------
