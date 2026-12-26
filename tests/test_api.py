@@ -130,6 +130,7 @@ def test_ai_pipeline_on_synthetic_video(client, tmp_path):
         assert abs(r["start_t"] - a) < 2.5 and abs(r["end_t"] - b) < 2.5
 
     sugg = client.get(f"/api/matches/{mid}/events?status=suggested").json()
+    assert not [e for e in sugg if e["team"] == "A" and e["skill"] == "B"]  # nuestros bloqueos los apunta el entrenador
     assert sugg, "la IA debería proponer acciones en el vídeo sintético"
     # con la alineación puesta, la IA asigna jugador a las acciones de nuestro equipo
     ours = [e for e in sugg if e["team"] == "A"]
