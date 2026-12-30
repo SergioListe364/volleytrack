@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -216,6 +217,25 @@ class Database:
             return
         sets = ", ".join(f"{k} = :{k}" for k in values)
         self.run(f"UPDATE {table} SET {sets} WHERE {key} = :_id", {**values, "_id": row_id})
+
+    def daily_backup(self, folder: Path, keep: int = 10) -> Path | None:
+        """Copia la base de datos una vez al día y conserva las últimas ``keep``."""
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"volleytrack-{date.today().isoformat()}.db"
+        if target.exists():
+            return None
+        partial = target.with_suffix(".tmp")  # si se corta a medias, no parece una copia buena
+        partial.unlink(missing_ok=True)
+        copy = sqlite3.connect(partial)
+        try:
+            with self._lock:
+                self._conn.backup(copy)
+        finally:
+            copy.close()
+        partial.replace(target)
+        for old in sorted(folder.glob("volleytrack-????-??-??.db"))[:-keep]:
+            old.unlink()
+        return target
 
     def close(self) -> None:
         with self._lock:

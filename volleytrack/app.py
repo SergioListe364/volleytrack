@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import sqlite3
 import time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional
@@ -206,6 +207,10 @@ def create_app(data: Path | None = None, *, port: int = 8765) -> FastAPI:
     for sub in ("videos", "clips", "informes"):
         (base / sub).mkdir(exist_ok=True)
     db = Database(base / "volleytrack.db")
+    try:
+        db.daily_backup(base / "copias")
+    except (OSError, sqlite3.Error) as exc:  # disco lleno, por ejemplo: la app tiene que abrir igual
+        print(f"No se ha podido hacer la copia de seguridad: {exc}")
     jobs = JobRunner(db)
 
     app = FastAPI(title="VolleyTrack", version=__version__)

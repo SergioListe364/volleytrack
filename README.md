@@ -32,7 +32,9 @@ que tú publiques un informe.
    analizas un vídeo.
 
 Tus datos se guardan en la carpeta `datos`, junto a `VolleyTrack.exe`. Para hacer copia de seguridad o
-llevarlos a otro PC, copia esa carpeta. Si algo falla al abrir, mira `datos\registro.txt`.
+llevarlos a otro PC, copia esa carpeta. Además, el primer arranque de cada día guarda una copia de los datos (sin los
+vídeos) en `datos\copias` y conserva las 10 últimas: para volver a una, cierra VolleyTrack, borra `volleytrack.db-wal` y
+`volleytrack.db-shm` si están, y pon la copia en el lugar de `volleytrack.db`. Si algo falla al abrir, mira `datos\registro.txt`.
 
 ### Crear el programa tú mismo
 
